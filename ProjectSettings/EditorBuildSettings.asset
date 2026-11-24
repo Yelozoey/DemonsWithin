@@ -14,5 +14,11 @@ EditorBuildSettings:
   - enabled: 1
     path: Assets/DemonsWithin/Scenes/TrainingArena.unity
     guid: 16e7952076929ad4f8ae156e400c7c8d
+  - enabled: 1
+    path: Assets/DemonsWithin/Scenes/OlympianSkyArenaDusk.unity
+    guid: 58614d5204ade904e9e5b53283931bcf
+  - enabled: 1
+    path: Assets/DemonsWithin/Scenes/OlympianSkyArenaDuskPolished.unity
+    guid: 5e1b81a68d85348449e004ddd586bfda
   m_configObjects:
     com.unity.input.settings.actions: {fileID: -944628639613478452, guid: 052faaac586de48259a63d0c4782560b, type: 3}

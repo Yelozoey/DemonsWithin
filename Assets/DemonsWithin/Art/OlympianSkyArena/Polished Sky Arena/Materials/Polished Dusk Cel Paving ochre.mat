@@ -1,0 +1,41 @@
+%YAML 1.1
+%TAG !u! tag:unity3d.com,2011:
+--- !u!21 &2100000
+Material:
+  serializedVersion: 8
+  m_ObjectHideFlags: 0
+  m_CorrespondingSourceObject: {fileID: 0}
+  m_PrefabInstance: {fileID: 0}
+  m_PrefabAsset: {fileID: 0}
+  m_Name: Polished Dusk Cel Paving ochre
+  m_Shader: {fileID: 4800000, guid: 76fc85d76d7c478478afe2ff8c16bfeb, type: 3}
+  m_Parent: {fileID: 0}
+  m_ModifiedSerializedProperties: 0
+  m_ValidKeywords:
+  - _STONE_POLISH
+  m_InvalidKeywords: []
+  m_LightmapFlags: 4
+  m_EnableInstancingVariants: 0
+  m_DoubleSidedGI: 0
+  m_CustomRenderQueue: -1
+  stringTagMap: {}
+  disabledShaderPasses: []
+  m_LockedProperties: 
+  m_SavedProperties:
+    serializedVersion: 3
+    m_TexEnvs: []
+    m_Ints: []
+    m_Floats:
+    - _FloorPolish: 1
+    - _Pigment: 0.1
+    - _PolishAmount: 0.92
+    - _PolishRoughness: 0.433
+    - _RimStrength: 0.046
+    - _Stipple: 0.055
+    m_Colors:
+    - _BaseColor: {r: 0.94127446, g: 0.71108085, b: 0.5519059, a: 1}
+    - _MidColor: {r: 0.7540392, g: 0.6230392, b: 0.7247059, a: 1}
+    - _RimColor: {r: 1, g: 0.7411765, b: 0.50980395, a: 1}
+    - _ShadeColor: {r: 0.33731958, g: 0.33489805, b: 0.5675863, a: 1}
+  m_BuildTextureStacks: []
+  m_AllowLocking: 1

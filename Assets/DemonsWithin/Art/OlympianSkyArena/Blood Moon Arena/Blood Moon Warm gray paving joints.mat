@@ -1,0 +1,44 @@
+%YAML 1.1
+%TAG !u! tag:unity3d.com,2011:
+--- !u!21 &2100000
+Material:
+  serializedVersion: 8
+  m_ObjectHideFlags: 0
+  m_CorrespondingSourceObject: {fileID: 0}
+  m_PrefabInstance: {fileID: 0}
+  m_PrefabAsset: {fileID: 0}
+  m_Name: Blood Moon Warm gray paving joints
+  m_Shader: {fileID: 4800000, guid: d1abbe565ea34f5c80bdc70cab31773f, type: 3}
+  m_Parent: {fileID: 0}
+  m_ModifiedSerializedProperties: 0
+  m_ValidKeywords:
+  - _BLOOD_MOON_SPILL
+  m_InvalidKeywords: []
+  m_LightmapFlags: 4
+  m_EnableInstancingVariants: 0
+  m_DoubleSidedGI: 0
+  m_CustomRenderQueue: -1
+  stringTagMap: {}
+  disabledShaderPasses: []
+  m_LockedProperties: 
+  m_SavedProperties:
+    serializedVersion: 3
+    m_TexEnvs: []
+    m_Ints: []
+    m_Floats:
+    - _BloodMoonSpill: 1
+    - _FloorPolish: 0
+    - _Pigment: 0.055
+    - _PolishAmount: 0
+    - _PolishRoughness: 0.42
+    - _RimStrength: 0.3
+    - _SigilReflectionMix: 1
+    - _SigilReflectivity: 0.022
+    - _Stipple: 0
+    m_Colors:
+    - _BaseColor: {r: 0.20784314, g: 0.13333334, b: 0.16470589, a: 1}
+    - _MidColor: {r: 0.18039216, g: 0.101960786, b: 0.14117648, a: 1}
+    - _RimColor: {r: 0.7058824, g: 0.3647059, b: 0.34117648, a: 1}
+    - _ShadeColor: {r: 0.14117648, g: 0.078431375, b: 0.1254902, a: 1}
+  m_BuildTextureStacks: []
+  m_AllowLocking: 1
