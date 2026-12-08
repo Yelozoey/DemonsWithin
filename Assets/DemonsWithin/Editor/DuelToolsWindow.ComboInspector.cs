@@ -60,7 +60,15 @@ namespace DemonsWithin.Editor
             EditorGUILayout.LabelField(new GUIContent(comboNode.name, comboNode.name), EditorStyles.boldLabel);
             EditorGUILayout.LabelField("片段", $"{comboNode.Length} 帧 / {comboNode.Rate} fps");
             if (comboNode.Attack)
-                EditorGUILayout.LabelField("命中窗口", $"{comboNode.HitStart}–{comboNode.HitEnd} 帧");
+            {
+                var hits = new string[comboNode.StrikeCount];
+                for (int i = 0; i < hits.Length; i++)
+                {
+                    Vector2Int window = comboNode.StrikeWindow(i);
+                    hits[i] = $"{window.x}–{window.y}";
+                }
+                EditorGUILayout.LabelField("命中窗口", $"{string.Join(" / ", hits)} 帧");
+            }
             if (battleDomain == 0 && IsAir(comboNode) && GUILayout.Button("查看空中派生"))
             {
                 battleDomain = 1;
@@ -77,8 +85,37 @@ namespace DemonsWithin.Editor
                 }
             }
 
-            if (!IsAir(comboNode) && comboNode.Attack && roleCombo != null && GUILayout.Button("设为地面起手…"))
-                ShowGroundStarterSlots();
+            bool launcher = InPlayerStyles && comboNode.Space == ActionSpace.GroundLaunch;
+            if (comboNode.Attack && roleCombo != null && (!IsAir(comboNode) || launcher) &&
+                GUILayout.Button(launcher ? "设为流式起跳…" : "设为地面起手…"))
+            {
+                if (InPlayerStyles)
+                    ShowStyleStarterSlots(comboNode, launcher);
+                else
+                    ShowGroundStarterSlots();
+            }
+        }
+
+        private void ShowStyleStarterSlots(DuelActionAsset action, bool launcher)
+        {
+            var menu = new GenericMenu();
+            foreach (DuelStyle style in roleLoadout.Styles)
+            {
+                if (style == null)
+                    continue;
+                menu.AddItem(new GUIContent(style.Name), (launcher ? style.Launch : style.Ground) == action, () =>
+                {
+                    Undo.RecordObject(roleLoadout, "设置流式起手");
+                    if (launcher)
+                        style.Launch = action;
+                    else
+                        style.Ground = action;
+                    EditorUtility.SetDirty(roleLoadout);
+                    AssetDatabase.SaveAssetIfDirty(roleLoadout);
+                    Repaint();
+                });
+            }
+            menu.ShowAsContext();
         }
 
         private void ShowGroundStarterSlots()
@@ -156,7 +193,7 @@ namespace DemonsWithin.Editor
             asset.Links.Add(new ComboLink
             {
                 From = from, Input = DuelAction.Quick, BufferFrom = Mathf.Max(0, from.HitStart - 2),
-                CancelFrom = from.HitEnd, CancelUntil = from.Length + 1
+                CancelFrom = from.LastHitEnd, CancelUntil = from.Length + 1
             });
             EditorUtility.SetDirty(asset);
             AssetDatabase.SaveAssetIfDirty(asset);

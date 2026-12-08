@@ -6,7 +6,7 @@ namespace DemonsWithin.Editor
     public sealed partial class DuelToolsWindow : EditorWindow
     {
         private const string Combat = "Assets/DemonsWithin/Combat/";
-        private static readonly string[] Tabs = { "连招配置", "动画过渡", "动作时间轴" };
+        private static readonly string[] Tabs = { "连招配置", "动画过渡", "动作时间轴", "连招一览" };
         [SerializeField] private DuelCombo combo;
         [SerializeField] private DuelAnimationProfile profile;
         [SerializeField] private DuelActionAsset action;
@@ -25,6 +25,8 @@ namespace DemonsWithin.Editor
         private static void OpenTransitions() => Open(1);
         [MenuItem("Tools/Demons Within/动作编辑器", priority = 102)]
         private static void OpenAction() => Open(2);
+        [MenuItem("Tools/Demons Within/连招一览", priority = 99)]
+        private static void OpenRoutes() => Open(3);
 
         private static void Open(int tab)
         {
@@ -76,6 +78,11 @@ namespace DemonsWithin.Editor
             if (tab == 0)
             {
                 DrawComboWorkspace();
+                return;
+            }
+            if (tab == 3)
+            {
+                DrawRoutes();
                 return;
             }
 

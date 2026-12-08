@@ -1,14 +1,55 @@
 # 心魔 / Demons Within
 
-第三人称一对一对战原型。工程包含地空连段、弹反与识破、训练机器人、可视化连招树和动作时间轴。心魔通过行为树执行战斗决策，可选接入 LLM 调整策略。
+Unity 第三人称一对一动作对战原型，包含血月对战、训练、四个流式的地面和空中连招、动作编辑器，以及使用本地 Ollama 的心魔战术 AI。
 
-## 打开工程
+## 克隆后配置 Windows 开发环境
 
-1. 用 Unity Hub 安装 Unity **6000.6.8f1**，然后添加仓库根目录。
-2. 在 Unity 中通过 **Assets → Import Package → Custom Package** 导入自己有授权的 **Lucy 1.0** 和 **Animancer Pro v8 8.4.0**。保留原始导入路径 `Assets/Lucy` 和 `Packages/com.kybernetik.animancer`。这两份商业资源需自行获取。[Lucy](https://assetstore.unity.com/packages/3d/animations/lucy-238874) · [Animancer Pro v8](https://assetstore.unity.com/packages/tools/animation/animancer-pro-v8-293522)
-3. 导入后在仓库根目录运行 `python Tools/restore_lucy_loops.py`，恢复工程对 83 个 Lucy 循环片段的 **Loop Time** 设置。切回 Unity 等待资源重新导入。
-4. 打开 `Assets/DemonsWithin/Scenes/PhaseOneArena.unity` 开始对战，或打开 `TrainingArena.unity` 练习连招。
+```powershell
+git clone https://github.com/Yelozoey/DemonsWithin.git
+cd DemonsWithin
+```
 
-- [战斗操作与编辑器](Docs/CombatAuthoring.md)
+把以下已有授权的原件放到新电脑的「下载」。也可以放到单独的目录，通过 `-AssetsDirectory` 指定。
+
+| 文件 | 来源 |
+| --- | --- |
+| `Lucy 1.0.unitypackage` | [Unity Asset Store](https://assetstore.unity.com/packages/3d/animations/lucy-238874) |
+| `Animancer Pro v8 8.4.0.unitypackage` | [Unity Asset Store](https://assetstore.unity.com/packages/tools/animation/animancer-pro-v8-293522) |
+| `AvatarSample_M.vrm`、`AvatarSample_B.vrm` | 保留的两份 pixiv VRoid Project 样例原件。请使用与工程对应的副本。[样例使用条款](https://vroid.pixiv.help/hc/en-us/articles/4402394424089-VRoidPreset-A-Z) · [VRM 1.0 许可字段](https://vrm.dev/licenses/1.0/) |
+
+在仓库根目录运行一个命令，首次准备需要联网并为 Unity 导入留出时间。
+
+```powershell
+powershell -NoProfile -ExecutionPolicy Bypass -File .\Tools\Setup-Development.ps1 -OpenUnity
+```
+
+如果资源存放在其他目录，使用 `-AssetsDirectory 'D:\UnityAssetPackages'`，也可以设置 `DEMONS_ASSET_PACKAGES` 指向同一目录。两个 Unity 包按原始文件校验 SHA-256。脚本直接恢复 Unity 导入路径和 GUID，并补齐当前 Lucy 的动画导入设置，包括 XZ **Center of Mass**、循环和项目保存的单片段设置。VRM 的 `.meta` 随仓库提供。首次打开工程前先跑配置脚本，避免 Unity 对缺少依赖的场景和预制体进行保存。
+
+脚本使用现有安装，缺失时通过 Windows App Installer 的 `winget` 安装 Python 3.13、Unity Hub 或 Ollama，并通过 Hub 安装工程锁定的 **Unity 6000.6.8f1**。首次使用的 Unity 账号登录与许可证激活在 Hub 中完成。已有自定义安装路径可用 `-UnityEditor` 或 `-OllamaPath` 指定。若机器缺少 `winget`，可以先按官方说明安装所需软件，再运行同一命令。[Unity Hub 命令行](https://docs.unity.com/en-us/hub/use-hub-cli) · [Ollama for Windows](https://ollama.com/download/windows)
+
+Ollama 通过本机 `127.0.0.1:11434` 提供 `qwen2.5:1.5b`。脚本检查服务和模型，需要时运行 `ollama pull qwen2.5:1.5b`。只配置工程资源时可传 `-SkipUnity -SkipOllama`，仅需要跳过某一项时单独传对应开关。项目的 LLM 策略使用 JSON Schema、3 秒超时和本地行为树兜底。[Ollama 模型页](https://ollama.com/library/qwen2.5:1.5b)
+
+### 给 Agent 的执行入口
+
+> 当前目录是刚克隆的 DemonsWithin。请按本 README 运行 `Tools/Setup-Development.ps1 -OpenUnity`，优先使用「下载」或我提供的素材目录。遇到缺文件或 Unity 激活时，请告诉我具体缺哪个文件或需要哪一步。等待 Unity 完成首轮导入，确认 Console 没有编译错误，打开 `Assets/DemonsWithin/Scenes/MainMenu.unity`，检查训练和血月对战入口，再确认 `http://127.0.0.1:11434/api/tags` 列出 `qwen2.5:1.5b`。
+
+## 工程入口
+
+| 功能 | 入口 |
+| --- | --- |
+| 主菜单与加载界面 | `Assets/DemonsWithin/Scenes/MainMenu.unity` |
+| 训练 | `Assets/DemonsWithin/Scenes/TrainingArena.unity` |
+| 血月对战 | `Assets/DemonsWithin/Scenes/OlympianSkyArenaDuskPolished.unity` |
+| 旧庭院对战 | `Assets/DemonsWithin/Scenes/PhaseOneArena.unity` |
+| 连招和动作编辑器 | Unity 菜单中的「心魔／战斗工具」，参见 [战斗操作与编辑器](Docs/CombatAuthoring.md) |
+| Web 构建和网关 | Unity Hub 安装 WebGL Build Support。构建入口见 [DuelWebBuild.cs](Assets/DemonsWithin/Editor/DuelWebBuild.cs)，内网启动脚本见 [Start-DemonsWeb.ps1](Tools/Web/Start-DemonsWeb.ps1)。 |
+
+工程内可版本化的场景、烘焙光照、渲染配置、预制体、HUD、动画与战斗配置随 Git 同步。四份授权原件、Ollama 程序、LLM 权重、Unity 缓存、对局数据库、内测口令和热更新签名私钥从本机准备。热更新和遥测在另一台电脑上按需生成本机配置。[Unity Asset Store EULA](https://unity.com/legal/as-terms)
+
+Web 界面内置的 `DuelWebFont` 由 Noto Sans SC 转为静态常规字重并重新命名。[字体来源](https://github.com/google/fonts/tree/main/ofl/notosanssc) · [SIL OFL 1.1](Docs/Licenses/NotoSansSC-OFL.txt)
+
 - [开发文档](Docs/Development.md)
+- [开发经验](Docs/DevelopmentLessons.md)
 - [LLM 策略配置](Docs/LlmTactics.md)
+- [热更新构建与发布](Tools/HotUpdate/README.md)
+- [对局数据服务器与面板](Tools/DuelTelemetry.md)

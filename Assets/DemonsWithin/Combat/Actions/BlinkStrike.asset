@@ -1,0 +1,55 @@
+%YAML 1.1
+%TAG !u! tag:unity3d.com,2011:
+--- !u!114 &11400000
+MonoBehaviour:
+  m_ObjectHideFlags: 0
+  m_CorrespondingSourceObject: {fileID: 0}
+  m_PrefabInstance: {fileID: 0}
+  m_PrefabAsset: {fileID: 0}
+  m_GameObject: {fileID: 0}
+  m_Enabled: 1
+  m_EditorHideFlags: 0
+  m_Script: {fileID: 11500000, guid: f0950857b6ef0a142bd3949e20e880a9, type: 3}
+  m_Name: BlinkStrike
+  m_EditorClassIdentifier: Assembly-CSharp::DemonsWithin.DuelActionAsset
+  Action: 15
+  FrameRate: 60
+  Duration: 60
+  Attack: 1
+  HitStart: 15
+  HitEnd: 18
+  DefenseStart: 0
+  DefenseEnd: 0
+  Reach: 1.36
+  HalfAngle: 48
+  Damage: 17
+  Wind: 1
+  WindFrame: 13
+  CustomHitBox: 1
+  HitBoxCenter: {x: 0, y: 1.06, z: 0.57}
+  HitBoxSize: {x: 0.69, y: 0.74, z: 0.94}
+  RootMotionScale: 0
+  ApplyRootYaw: 0
+  ApplyRootHeight: 0
+  Blink:
+    VanishFrame: 0
+    ArriveFrame: 6
+    FollowupBufferFrame: 12
+    MinRange: 1.55
+    MaxRange: 3.35
+    FreeDistance: 2.2
+    StopDistance: 0.88
+    Cooldown: 2.2
+  CustomTurnWindow: 1
+  TurnStart: 0
+  TurnEnd: 0
+  CustomRecoveryCancel: 1
+  RecoveryCancelStart: 22
+  RecoveryCancelEnd: 46
+  Motions:
+  - Frame: 0
+    Clip: {fileID: 1097186424203219944, guid: 51ef41b04a98a6d41b4e579bd247c85f, type: 3}
+    ClipIn: 0
+    ClipOut: 0.5
+    Fade: 0.024
+  Cues: []

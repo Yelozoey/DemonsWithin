@@ -1,5 +1,6 @@
 using System.Collections.Generic;
 using Animancer;
+using UniVRM10;
 using UnityEditor;
 using UnityEngine;
 using UnityEngine.Animations;
@@ -16,8 +17,12 @@ namespace DemonsWithin.Editor
         private readonly AnimationClipPlayable[] inputs = new AnimationClipPlayable[2];
         private GameObject sourceModel;
         private Animator actor;
+        private DuelSkirtFit skirtFit;
+        private IVrm10SpringBoneRuntime springs;
+        private readonly Dictionary<Transform, Quaternion> springRest = new();
         private PreviewGrid floor;
         private readonly Dictionary<AnimationClip, RootTrack> rootTracks = new();
+        private float previewYaw;
         private Vector3 previewPosition;
         private Vector3 center;
         private float distance;
@@ -25,6 +30,9 @@ namespace DemonsWithin.Editor
         private float pitch = 16f;
         private readonly AttackBoxPreviewGizmo gizmo = new();
         public bool EditingBox => gizmo.IsDragging;
+        public float IdleSkirtAngle { get; set; }
+        public bool SkirtLimbCollision { get; set; }
+        public DuelLoadout Loadout { get; set; }
         private static readonly int[] BoxEdges =
             { 0, 1, 1, 3, 3, 2, 2, 0, 4, 5, 5, 7, 7, 6, 6, 4, 0, 4, 1, 5, 2, 6, 3, 7 };
 
@@ -32,7 +40,8 @@ namespace DemonsWithin.Editor
             AnimationClip second = null, float secondTime = 0f, float weight = 0f,
             AttackBox? hitBox = null, bool hitActive = false, DuelActionAsset editable = null,
             BoxGizmoMode boxMode = BoxGizmoMode.Move, float firstExit = -1f,
-            float firstStart = 0f, float secondStart = 0f, Vector3 baseOffset = default)
+            float firstStart = 0f, float secondStart = 0f, Vector3 baseOffset = default, Vector3? warpTarget = null,
+            bool followPose = false, float? flightHeight = null, float facingYaw = 0f, int strikeIndex = 0)
         {
             if (model == null || first == null)
             {
@@ -68,6 +77,7 @@ namespace DemonsWithin.Editor
 
             if (pointer.type == EventType.Repaint)
             {
+                ResetSpringPose();
                 Sample(0, first, firstTime);
                 Sample(1, second, secondTime);
                 mixer.SetInputWeight(0, second != null ? 1f - weight : 1f);
@@ -82,30 +92,64 @@ namespace DemonsWithin.Editor
                         RootDelta(second, secondStart, secondTime, editable);
                     previewPosition = Vector3.Lerp(previewPosition, incoming, weight);
                 }
-                actor.transform.SetPositionAndRotation(previewPosition + Vector3.up * .012f, Quaternion.identity);
+                if (flightHeight.HasValue)
+                    previewPosition.y = flightHeight.Value;
+                previewYaw = facingYaw;
+                actor.transform.SetPositionAndRotation(previewPosition + Vector3.up * .012f,
+                    Quaternion.AngleAxis(previewYaw, Vector3.up));
+                float idleWeight = first.name == "Lucy_Idle" ? (second != null ? 1f - weight : 1f) : 0f;
+                if (second != null && second.name == "Lucy_Idle")
+                    idleWeight += weight;
+                skirtFit?.ApplyWeight(idleWeight);
+                if (springs != null)
+                    for (int i = 0; i < 8; i++)
+                        springs.Process(1f / 60f);
+                skirtFit?.FitBesideHands(staticPreview: true);
                 preview.BeginPreview(rect, GUIStyle.none);
                 Vector3 offset = Quaternion.Euler(pitch, yaw, 0f) * (Vector3.back * distance);
                 preview.camera.aspect = rect.width / Mathf.Max(1f, rect.height);
-                preview.camera.transform.SetPositionAndRotation(center + offset, Quaternion.LookRotation(-offset));
+                Vector3 focus = center;
+                if (flightHeight.HasValue)
+                    focus += previewPosition;
+                else if (followPose && actor.isHuman && actor.GetBoneTransform(HumanBodyBones.Hips) is Transform hips)
+                    focus = hips.position;
+                preview.camera.transform.SetPositionAndRotation(focus + offset, Quaternion.LookRotation(-offset));
                 preview.Render(true);
-                Vector3[] corners = hitBox.HasValue ? ProjectHitBox(rect.size, hitBox.Value, previewPosition) : null;
+                Vector3[] corners = hitBox.HasValue ? ProjectHitBox(rect.size, hitBox.Value) : null;
                 preview.EndAndDrawPreview(rect);
                 if (corners != null)
                     DrawHitBox(rect, corners, hitActive);
+                if (warpTarget.HasValue)
+                    DrawWarpTarget(rect, warpTarget.Value);
             }
             if (hitBox.HasValue && editable != null)
-                gizmo.Draw(rect, preview.camera, editable, boxMode, previewPosition);
+                gizmo.Draw(rect, preview.camera, editable, boxMode, previewPosition, previewYaw, strikeIndex);
         }
 
-        private Vector3[] ProjectHitBox(Vector2 size, AttackBox hitBox, Vector3 origin)
+        private void DrawWarpTarget(Rect rect, Vector3 target)
         {
-            var matrix = hitBox.LocalMatrix;
+            Vector3 viewport = preview.camera.WorldToViewportPoint(target);
+            if (viewport.z <= 0f)
+                return;
+            Vector2 point = new(rect.x + viewport.x * rect.width, rect.y + (1f - viewport.y) * rect.height);
+            if (!rect.Contains(point))
+                return;
+            Color color = new(.93f, .66f, .31f);
+            EditorGUI.DrawRect(new Rect(point.x - 5f, point.y - 1f, 10f, 2f), color);
+            EditorGUI.DrawRect(new Rect(point.x - 1f, point.y - 5f, 2f, 10f), color);
+            GUI.Label(new Rect(point.x + 7f, point.y - 11f, 72f, 20f), "吸附目标", EditorStyles.miniBoldLabel);
+        }
+
+        private Vector3[] ProjectHitBox(Vector2 size, AttackBox hitBox)
+        {
+            var matrix = Matrix4x4.TRS(previewPosition, Quaternion.AngleAxis(previewYaw, Vector3.up), Vector3.one) *
+                hitBox.LocalMatrix;
             Vector3[] points = new Vector3[8];
             for (int i = 0; i < points.Length; i++)
             {
                 Vector3 corner = new((i & 1) == 0 ? -0.5f : 0.5f,
                     (i & 2) == 0 ? -0.5f : 0.5f, (i & 4) == 0 ? -0.5f : 0.5f);
-                Vector3 view = preview.camera.WorldToViewportPoint(matrix.MultiplyPoint3x4(corner) + origin);
+                Vector3 view = preview.camera.WorldToViewportPoint(matrix.MultiplyPoint3x4(corner));
                 if (view.z <= preview.camera.nearClipPlane)
                     return null;
                 points[i] = new Vector3(view.x * size.x, (1f - view.y) * size.y);
@@ -132,10 +176,14 @@ namespace DemonsWithin.Editor
             gizmo.Cancel();
             if (graph.IsValid())
                 graph.Destroy();
+            springs?.Dispose();
+            springRest.Clear();
             preview?.Cleanup();
             floor?.Dispose();
             floor = null;
             actor = null;
+            skirtFit = null;
+            springs = null;
             preview = null;
             sourceModel = null;
             rootTracks.Clear();
@@ -172,6 +220,21 @@ namespace DemonsWithin.Editor
             animator.gameObject.SetActive(true);
             animator.applyRootMotion = true;
             animator.cullingMode = AnimatorCullingMode.AlwaysAnimate;
+            FighterPresentation.KeepSkinnedBoundsCurrent(animator);
+            foreach (var mesh in animator.GetComponentsInChildren<SkinnedMeshRenderer>(true))
+                mesh.forceMatrixRecalculationPerRender = true;
+            if (animator.TryGetComponent(out Vrm10Instance vrm))
+            {
+                vrm.enabled = false;
+                if (SkirtLimbCollision)
+                    DuelSkirtFit.AttachLimbCollisions(animator, vrm);
+                springs = PreviewSpringBones.Create(vrm);
+                foreach (var spring in vrm.SpringBone.Springs)
+                    foreach (var joint in spring.Joints)
+                        springRest.TryAdd(joint.transform, joint.transform.localRotation);
+            }
+            if (IdleSkirtAngle > 0f)
+                skirtFit = new DuelSkirtFit(animator, IdleSkirtAngle);
             floor = new PreviewGrid();
             preview.AddSingleGO(floor.Floor);
 
@@ -185,6 +248,12 @@ namespace DemonsWithin.Editor
             mixer = AnimationMixerPlayable.Create(graph, 2);
             AnimationPlayableOutput.Create(graph, "Preview", animator).SetSourcePlayable(mixer);
             graph.Play();
+        }
+
+        private void ResetSpringPose()
+        {
+            foreach (var (joint, rest) in springRest)
+                joint.localRotation = rest;
         }
 
         internal static Animator ResolveAnimator(GameObject model)
@@ -206,24 +275,40 @@ namespace DemonsWithin.Editor
         {
             if (clip == null)
                 return Vector3.zero;
+            RootTrack track = GetRootTrack(clip);
+
+            Vector3 delta = track.At(Mathf.Clamp(end, 0f, clip.length)) - track.At(Mathf.Clamp(start, 0f, clip.length));
+            if (action != null && !action.ApplyRootHeight)
+                delta.y = 0f;
+            float attackMultiplier = Loadout != null ? Loadout.AttackRootMotionMultiplier :
+                DuelLoadout.DefaultAttackRootMotionMultiplier;
+            float scale = action == null || action.IsDodge ? 1f : action.RootTranslationScale(attackMultiplier);
+            return delta * scale * (actor != null && actor.isHuman ? actor.humanScale : 1f);
+        }
+
+        public float RootYawDelta(AnimationClip clip, float start, float end)
+        {
+            RootTrack track = GetRootTrack(clip);
+            Quaternion delta = Quaternion.Inverse(track.RotationAt(start)) * track.RotationAt(end);
+            return Mathf.DeltaAngle(0f, delta.eulerAngles.y);
+        }
+
+        private RootTrack GetRootTrack(AnimationClip clip)
+        {
             if (!rootTracks.TryGetValue(clip, out RootTrack track))
             {
                 track = new RootTrack(clip);
                 rootTracks.Add(clip, track);
             }
-
-            Vector3 delta = track.At(Mathf.Clamp(end, 0f, clip.length)) - track.At(Mathf.Clamp(start, 0f, clip.length));
-            if (action != null && !action.ApplyRootHeight)
-                delta.y = 0f;
-            float scale = action == null || action.IsDodge ? 1f : action.RootMotionScale;
-            return delta * scale * (actor != null && actor.isHuman ? actor.humanScale : 1f);
+            return track;
         }
 
-        private sealed class RootTrack
+        internal sealed class RootTrack
         {
             private readonly AnimationCurve x, y, z;
+            private readonly AnimationCurve qx, qy, qz, qw;
 
-            public RootTrack(AnimationClip clip)
+            public RootTrack(AnimationClip clip, bool includeBakedHeight = false)
             {
                 var settings = AnimationUtility.GetAnimationClipSettings(clip);
                 foreach (EditorCurveBinding binding in AnimationUtility.GetCurveBindings(clip))
@@ -232,12 +317,19 @@ namespace DemonsWithin.Editor
                     {
                         case "RootT.x" when !settings.loopBlendPositionXZ: x = AnimationUtility.GetEditorCurve(clip, binding); break;
                         case "RootT.z" when !settings.loopBlendPositionXZ: z = AnimationUtility.GetEditorCurve(clip, binding); break;
-                        case "RootT.y" when !settings.loopBlendPositionY: y = AnimationUtility.GetEditorCurve(clip, binding); break;
+                        case "RootT.y" when includeBakedHeight || !settings.loopBlendPositionY: y = AnimationUtility.GetEditorCurve(clip, binding); break;
+                        case "RootQ.x" when !settings.loopBlendOrientation: qx = AnimationUtility.GetEditorCurve(clip, binding); break;
+                        case "RootQ.y" when !settings.loopBlendOrientation: qy = AnimationUtility.GetEditorCurve(clip, binding); break;
+                        case "RootQ.z" when !settings.loopBlendOrientation: qz = AnimationUtility.GetEditorCurve(clip, binding); break;
+                        case "RootQ.w" when !settings.loopBlendOrientation: qw = AnimationUtility.GetEditorCurve(clip, binding); break;
                     }
                 }
             }
 
             public Vector3 At(float time) => new(x?.Evaluate(time) ?? 0f, y?.Evaluate(time) ?? 0f, z?.Evaluate(time) ?? 0f);
+            public Quaternion RotationAt(float time) =>
+                new Quaternion(qx?.Evaluate(time) ?? 0f, qy?.Evaluate(time) ?? 0f,
+                    qz?.Evaluate(time) ?? 0f, qw?.Evaluate(time) ?? 1f).normalized;
         }
 
         private void Sample(int index, AnimationClip clip, float time)

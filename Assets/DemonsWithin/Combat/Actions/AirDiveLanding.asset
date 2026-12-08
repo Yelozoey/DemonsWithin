@@ -1,0 +1,46 @@
+%YAML 1.1
+%TAG !u! tag:unity3d.com,2011:
+--- !u!114 &11400000
+MonoBehaviour:
+  m_ObjectHideFlags: 0
+  m_CorrespondingSourceObject: {fileID: 0}
+  m_PrefabInstance: {fileID: 0}
+  m_PrefabAsset: {fileID: 0}
+  m_GameObject: {fileID: 0}
+  m_Enabled: 1
+  m_EditorHideFlags: 0
+  m_Script: {fileID: 11500000, guid: f0950857b6ef0a142bd3949e20e880a9, type: 3}
+  m_Name: AirDiveLanding
+  m_EditorClassIdentifier: Assembly-CSharp::DemonsWithin.DuelActionAsset
+  Action: 17
+  FrameRate: 60
+  Duration: 60
+  Attack: 1
+  HitStart: 3
+  HitEnd: 8
+  DefenseStart: 0
+  DefenseEnd: 0
+  Reach: 1.48
+  Damage: 24
+  Impact: 2
+  Wind: 5
+  CustomHitBox: 1
+  HitBoxCenter: {x: 0, y: 0.37, z: 0.35}
+  HitBoxSize: {x: 1.54, y: 0.72, z: 1.42}
+  RootMotionScale: 0.5
+  ApplyRootYaw: 0
+  ApplyRootHeight: 0
+  Space: 0
+  CustomTurnWindow: 1
+  TurnStart: 0
+  TurnEnd: 0
+  CustomRecoveryCancel: 1
+  RecoveryCancelStart: 48
+  RecoveryCancelEnd: 60
+  Motions:
+  - Frame: 0
+    Clip: {fileID: 3061854801670361870, guid: b33b2d77024acad40bf33111ad07ce2a, type: 3}
+    ClipIn: 0
+    ClipOut: 1
+    Fade: 0.042
+  Cues: []

@@ -6,7 +6,7 @@ namespace DemonsWithin
     public enum DuelDistance { Near, Mid, Far }
     public enum DuelResponse { Wait, EarlyParry, Parry, Mikiri, Dodge, Guard, Attack, Retreat, Approach, Strafe }
     public enum OpportunityStatus { Eligible, BusyAtTell, OutsideReach, NoReactionWindow, Interrupted }
-    public enum OpponentTactic { Baseline, DelayAgainstEarlyParry, ThrustAgainstRetreat, LlmPlan }
+    public enum OpponentTactic { Baseline, DelayAgainstEarlyParry, ThrustAgainstRetreat, LlmPlan, BlinkAgainstRetreat }
 
     public readonly struct HabitEstimate
     {
@@ -53,11 +53,13 @@ namespace DemonsWithin
         }
 
         private readonly Dictionary<(DuelAction, DuelDistance), Counts> contexts = new();
+        internal DuelResponseModel Responses { get; } = new();
         public int EligibleCount { get; private set; }
 
         public void Reset()
         {
             contexts.Clear();
+            Responses.Reset();
             EligibleCount = 0;
         }
 

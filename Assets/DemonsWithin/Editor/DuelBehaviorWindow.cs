@@ -351,6 +351,7 @@ namespace DemonsWithin.Editor
         private static string NodeName(DuelBehavior node) => node switch
         {
             DuelBehavior.FinishCommitted => "完成当前动作",
+            DuelBehavior.ReadThreat => "读取攻击威胁",
             DuelBehavior.Approach => "接近对手",
             DuelBehavior.RecoverSpacing => "调整站位",
             _ => "选招攻击"
@@ -359,8 +360,9 @@ namespace DemonsWithin.Editor
         private static string Description(DuelBehavior node) => node switch
         {
             DuelBehavior.FinishCommitted => "攻击、受击或其他动作正在执行时等待释放。",
-            DuelBehavior.Approach => "当前候选招式够不到对手时向前移动。",
-            DuelBehavior.RecoverSpacing => "出招冷却期间保持距离，过近则后退。",
+            DuelBehavior.ReadThreat => "观察起手、攻击距离与命中时间，选择格挡、方向闪避或长闪。",
+            DuelBehavior.Approach => "靠近到出招距离，远处跑步、冲刺或接滑步。",
+            DuelBehavior.RecoverSpacing => "出招冷却期间侧移，过近时拉开距离或闪步。",
             _ => "冷却结束且距离合适时出招。本局自适应会根据已观察到的玩家行为调整选招。"
         };
 

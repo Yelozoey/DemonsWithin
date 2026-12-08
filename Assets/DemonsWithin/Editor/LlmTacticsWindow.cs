@@ -38,9 +38,9 @@ namespace DemonsWithin.Editor
             settings.model = EditorGUILayout.TextField("模型名称", settings.model);
             settings.apiKeyEnvironment = EditorGUILayout.TextField("密钥环境变量名", settings.apiKeyEnvironment);
             settings.jsonMode = EditorGUILayout.Toggle("启用 JSON 模式", settings.jsonMode);
+            settings.prewarmOllama = EditorGUILayout.Toggle("预热本机 Ollama", settings.prewarmOllama);
             settings.timeoutSeconds = EditorGUILayout.Slider("请求超时（秒）", settings.Timeout, 0.5f, 20f);
-            settings.requestIntervalSeconds = EditorGUILayout.Slider("最短请求间隔（秒）", settings.Interval, 0.5f, 30f);
-            settings.planLifetimeSeconds = EditorGUILayout.Slider("战术有效期（秒）", settings.Lifetime, 1f, 30f);
+            EditorGUILayout.LabelField("观察与策略窗口", $"{LlmTacticsPlanner.WindowSeconds:0} 秒");
             EditorGUILayout.HelpBox("本地 HTTP 服务可使用 127.0.0.1。使用云服务时填写 HTTPS 地址，变量栏只填名称。",
                 MessageType.None);
 

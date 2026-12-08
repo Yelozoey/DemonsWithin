@@ -16,10 +16,11 @@ namespace DemonsWithin
         public readonly bool BaselineProbe;
         public readonly int PlanId;
         public readonly string PlanTactic;
+        public readonly string BaselineClip, ChosenClip;
 
         public OpponentChoice(DuelAction chosen, DuelAction baseline, OpponentTactic tactic,
             HabitEstimate earlyParry, HabitEstimate retreat, bool adaptive, bool baselineProbe,
-            int planId = 0, string planTactic = null)
+            int planId = 0, string planTactic = null, string baselineClip = null, string chosenClip = null)
         {
             Chosen = chosen;
             Baseline = baseline;
@@ -30,25 +31,44 @@ namespace DemonsWithin
             BaselineProbe = baselineProbe;
             PlanId = planId;
             PlanTactic = planTactic;
+            BaselineClip = baselineClip;
+            ChosenClip = chosenClip;
         }
+
+        public bool ReplacesBaseline => Baseline != DuelAction.None &&
+            (Baseline != Chosen || BaselineClip != ChosenClip);
     }
 
     public sealed class DuelOpportunity
     {
         public int StartStep, EndStep, ResponseStep;
+        internal int AttackSegment;
+        internal FighterPhase StartPlayerPhase;
         public DuelAction Opener;
+        public DuelActionAsset Move;
+        public string Clip;
         public DuelDistance Distance;
         public float StartMetres, ResponseFrame;
         public OpportunityStatus Status;
         public DuelResponse Response;
         public StrikeResult Result;
         public OpponentChoice Choice;
+        internal DuelResponsePrediction Prediction;
+    }
+
+    [Serializable]
+    internal struct DuelBehaviorExecution
+    {
+        public int step, planId, parentPlanId, segment;
+        public string move, source, clip, gait, style;
+        public string branchState, branchInput, reason;
+        public float distance, windowSeconds;
     }
 
     public sealed class DuelRecording
     {
-        private const int InputLimit = 4096;
-        private const int ExchangeLimit = 512;
+        private const int InputLimit = 16384;
+        private const int ExchangeLimit = 2048;
 
         [Serializable]
         private struct InputEntry
@@ -71,43 +91,70 @@ namespace DemonsWithin
         {
             public int startStep, endStep, responseStep;
             public float startMetres, responseFrame;
-            public string opener, distance, status, response, result;
+            public string opener, clip, distance, status, response, result;
+            public string startPlayerPhase;
             public string baselineAttack, chosenAttack, tactic;
+            public string baselineClip, chosenClip;
             public bool adaptiveAtStart, baselineProbe;
             public int planId;
             public string planTactic;
             public float earlyParryProbability, earlyParryEvidence, retreatProbability, retreatEvidence;
+            public DuelResponsePrediction prediction;
         }
 
         [Serializable]
         private sealed class Snapshot
         {
             public int schemaVersion = 2;
-            public string matchId;
+            public bool validationRun;
+            public string matchId, clientId, outcome, arena, gameVersion, rulesVersion, finishedUtc, exitReason;
+            public string platform;
+            public int playerHealth, demonHealth, playerMaxHealth, demonMaxHealth;
+            public float fixedStepSeconds;
             public string modeAtExport;
             public int step, eligibleOpportunities;
-            public int droppedInput, droppedStrikes, droppedOpportunities;
+            public int droppedInput, droppedStrikes, droppedOpportunities, droppedOpponentBehaviors;
             public bool hasOpenOpportunity;
             public OpportunityEntry openOpportunity;
             public InputEntry[] input;
             public StrikeEntry[] strikes;
             public OpportunityEntry[] opportunities;
+            public DuelBehaviorExecution[] opponentBehaviors;
             public LlmTacticsEvent[] llm;
+        }
+
+        [Serializable]
+        private sealed class SpectatorSnapshot
+        {
+            public int schemaVersion = 1;
+            public string matchMode = "ai_spectator";
+            public string arena, sparringStyle, sparringSide, winner, endReason, controllers, delayedModelSide;
+            public float modelWindowOffsetSeconds;
+            public float combatSeconds;
+            public int leftHealth, rightHealth;
+            public int leftQueuedWindows, rightQueuedWindows, leftExpiredWindows, rightExpiredWindows;
+            public bool debugThinking;
+            public DuelArena.SpectatorScore leftScore, rightScore;
+            public Snapshot left, right;
+            public LlmTacticsPlanner.SpectatorRequestTiming[] leftRequests, rightRequests;
         }
 
         private readonly Queue<InputEntry> input = new();
         private readonly Queue<StrikeEntry> strikes = new();
         private readonly Queue<OpportunityEntry> opportunities = new();
-        private int droppedInput, droppedStrikes, droppedOpportunities;
-        private string matchId;
+        private readonly Queue<DuelBehaviorExecution> opponentBehaviors = new();
+        private int droppedInput, droppedStrikes, droppedOpportunities, droppedOpponentBehaviors;
+        private string matchId, rulesVersion;
 
-        public void Reset()
+        public void Reset(string roundRulesVersion = "builtin")
         {
+            rulesVersion = roundRulesVersion;
             matchId = Guid.NewGuid().ToString("N");
             input.Clear();
             strikes.Clear();
             opportunities.Clear();
-            droppedInput = droppedStrikes = droppedOpportunities = 0;
+            opponentBehaviors.Clear();
+            droppedInput = droppedStrikes = droppedOpportunities = droppedOpponentBehaviors = 0;
         }
 
         public void RecordInput(int step, string action, string phase, Vector2 movement = default)
@@ -130,6 +177,9 @@ namespace DemonsWithin
         public void RecordOpportunity(DuelOpportunity sample) =>
             Append(opportunities, Describe(sample), ExchangeLimit, ref droppedOpportunities);
 
+        internal void RecordBehavior(DuelBehaviorExecution execution) =>
+            Append(opponentBehaviors, execution, ExchangeLimit, ref droppedOpponentBehaviors);
+
         private static OpportunityEntry Describe(DuelOpportunity sample)
         {
             OpponentChoice choice = sample.Choice;
@@ -137,10 +187,13 @@ namespace DemonsWithin
             {
                 startStep = sample.StartStep, endStep = sample.EndStep, responseStep = sample.ResponseStep,
                 startMetres = sample.StartMetres, responseFrame = sample.ResponseFrame,
-                opener = sample.Opener.ToString(), distance = sample.Distance.ToString(),
+                opener = sample.Opener.ToString(), clip = sample.Clip, distance = sample.Distance.ToString(),
                 status = sample.Status.ToString(), response = sample.Response.ToString(), result = sample.Result.ToString(),
+                startPlayerPhase = sample.StartPlayerPhase.ToString(),
                 baselineAttack = choice.Baseline.ToString(), chosenAttack = choice.Chosen.ToString(),
+                baselineClip = choice.BaselineClip, chosenClip = choice.ChosenClip,
                 tactic = choice.Tactic.ToString(), earlyParryProbability = choice.EarlyParry.Probability,
+                prediction = sample.Prediction,
                 adaptiveAtStart = choice.Adaptive, baselineProbe = choice.BaselineProbe,
                 planId = choice.PlanId, planTactic = choice.PlanTactic,
                 earlyParryEvidence = choice.EarlyParry.Evidence,
@@ -151,20 +204,75 @@ namespace DemonsWithin
         public string Export(int step, bool adaptive, int eligible, DuelOpportunity pending,
             bool llmMode = false, LlmTacticsEvent[] llm = null)
         {
-            var data = new Snapshot
-            {
-                matchId = matchId, modeAtExport = llmMode ? "LLM" : adaptive ? "Adaptive" : "Baseline", step = step,
-                eligibleOpportunities = eligible, droppedInput = droppedInput, droppedStrikes = droppedStrikes,
-                droppedOpportunities = droppedOpportunities, input = input.ToArray(), strikes = strikes.ToArray(),
-                opportunities = opportunities.ToArray(), llm = llm ?? Array.Empty<LlmTacticsEvent>(),
-                hasOpenOpportunity = pending != null,
-                openOpportunity = pending == null ? default : Describe(pending)
-            };
             string directory = Path.Combine(Application.persistentDataPath, "Duels");
             Directory.CreateDirectory(directory);
             string path = Path.Combine(directory, $"{DateTime.UtcNow:yyyyMMdd_HHmmss_fff}_{matchId}.json");
-            File.WriteAllText(path, JsonUtility.ToJson(data, true));
+            File.WriteAllText(path, JsonUtility.ToJson(Capture(step, adaptive, eligible, pending, llmMode, llm), true));
             return path;
+        }
+
+        internal string CaptureRound(DuelArena arena, int step, DuelOpponent opponent, string result, string clientId,
+            string exitReason)
+        {
+            var data = Capture(step, opponent.IsAdaptive, opponent.Model.EligibleCount, null,
+                opponent.IsLlmMode, opponent.Tactics.Audit());
+            data.schemaVersion = 3;
+            data.validationRun = Application.isEditor &&
+                Environment.GetEnvironmentVariable("DEMONS_TELEMETRY_VALIDATION") == "1";
+            data.clientId = clientId;
+            data.outcome = result;
+            data.exitReason = exitReason;
+            data.arena = arena.gameObject.scene.name;
+            data.gameVersion = Application.version;
+            data.platform = Application.platform == RuntimePlatform.WebGLPlayer ? "web" : "windows";
+            data.finishedUtc = DateTime.UtcNow.ToString("O");
+            data.fixedStepSeconds = Time.fixedDeltaTime;
+            data.playerHealth = arena.Player.Health;
+            data.demonHealth = arena.Demon.Health;
+            data.playerMaxHealth = arena.Player.MaxHealth;
+            data.demonMaxHealth = arena.Demon.MaxHealth;
+            return JsonUtility.ToJson(data);
+        }
+
+        internal string CaptureSpectator(DuelArena arena, DuelRecording leftRecording, DuelOpponent leftBot,
+            DuelOpponent rightBot, DuelSpectatorSetup setup, int step, float seconds, string winner, string endReason,
+            DuelArena.SpectatorScore leftScore, DuelArena.SpectatorScore rightScore)
+        {
+            return JsonUtility.ToJson(new SpectatorSnapshot
+            {
+                arena = arena.gameObject.scene.name, controllers = setup.Mode.ToString(),
+                sparringStyle = setup.DualModel ? null : setup.Style.ToString(),
+                sparringSide = setup.DualModel ? null : setup.SwapSides ? "left" : "right",
+                delayedModelSide = setup.DualModel ? setup.SwapSides ? "left" : "right" : null,
+                modelWindowOffsetSeconds = setup.DualModel ? DuelArena.SharedModelWindowOffset : 0f,
+                debugThinking = leftBot.Tactics.ShowsThinking || rightBot.Tactics.ShowsThinking,
+                winner = winner, endReason = endReason, combatSeconds = seconds,
+                leftHealth = arena.Player.Health, rightHealth = arena.Demon.Health,
+                leftQueuedWindows = leftBot.Tactics.SharedWaitCount, rightQueuedWindows = rightBot.Tactics.SharedWaitCount,
+                leftExpiredWindows = leftBot.Tactics.SharedExpiredCount, rightExpiredWindows = rightBot.Tactics.SharedExpiredCount,
+                leftScore = leftScore, rightScore = rightScore,
+                leftRequests = leftBot.Tactics.SpectatorRequests(), rightRequests = rightBot.Tactics.SpectatorRequests(),
+                left = leftRecording.Capture(step, leftBot.IsAdaptive, leftBot.Model.EligibleCount, null,
+                    leftBot.IsLlmMode, leftBot.Tactics.Audit()),
+                right = Capture(step, rightBot.IsAdaptive, rightBot.Model.EligibleCount, null,
+                    rightBot.IsLlmMode, rightBot.Tactics.Audit())
+            });
+        }
+
+        private Snapshot Capture(int step, bool adaptive, int eligible, DuelOpportunity pending, bool llmMode,
+            LlmTacticsEvent[] llm)
+        {
+            return new Snapshot
+            {
+                matchId = matchId, rulesVersion = rulesVersion, modeAtExport = llmMode ? "LLM" : adaptive ? "Adaptive" : "Baseline", step = step,
+                eligibleOpportunities = eligible, droppedInput = droppedInput, droppedStrikes = droppedStrikes,
+                droppedOpportunities = droppedOpportunities, input = input.ToArray(), strikes = strikes.ToArray(),
+                opportunities = opportunities.ToArray(), llm = llm ?? Array.Empty<LlmTacticsEvent>(),
+                opponentBehaviors = opponentBehaviors.ToArray(),
+                droppedOpponentBehaviors = droppedOpponentBehaviors,
+                hasOpenOpportunity = pending != null,
+                openOpportunity = pending == null ? default : Describe(pending)
+            };
         }
 
         private static void Append<T>(Queue<T> queue, T entry, int limit, ref int dropped)

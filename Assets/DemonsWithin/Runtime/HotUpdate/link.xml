@@ -1,0 +1,8 @@
+<linker>
+  <assembly fullname="YooAsset">
+    <!-- YooAsset creates this file system through Activator.CreateInstance. -->
+    <type fullname="YooAsset.BuiltinFileSystem" preserve="nothing">
+      <method signature="System.Void .ctor()" />
+    </type>
+  </assembly>
+</linker>

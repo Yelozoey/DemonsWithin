@@ -10,6 +10,7 @@ namespace DemonsWithin
     [Serializable]
     public sealed class ComboLink
     {
+        public const float DefenseLead = 2f / 60f;
         public DuelActionAsset From;
         public DuelAction Input = DuelAction.Quick;
         public DuelActionAsset To;
@@ -19,14 +20,32 @@ namespace DemonsWithin
         [Min(1)] public int CancelUntil = 30;
         public ComboCondition Condition;
         [HideInInspector] public bool RequireHit;
+        [Tooltip("After this air follow-up, the next ordinary attack starts the style's air route again.")]
+        public bool EndsAirBranch;
 
         public ComboCondition RequiredResult => Condition == ComboCondition.Any && RequireHit ? ComboCondition.Hit : Condition;
-        public int OpenFrame => From == null ? CancelFrom : Mathf.Max(CancelFrom, From.HitEnd);
+        public int OpenFrame => From == null ? CancelFrom : Mathf.Max(CancelFrom, From.LastHitEnd);
         public int CloseFrame => From == null ? CancelUntil : Mathf.Min(CancelUntil, From.Length + 1);
         public int InputCloseFrame => BufferUntil > 0 ? Mathf.Min(BufferUntil, CloseFrame) : CloseFrame;
         public bool IsValid => From != null && To != null && To.Attack && BufferFrom < InputCloseFrame && OpenFrame < CloseFrame;
+        public float NextStrikeStartup => (float)To.StrikeWindow(0).x / To.Rate;
 
-        internal bool AllowsInput(int frame) => frame >= BufferFrom && frame < InputCloseFrame;
+        internal int RuntimeCloseFrame(float scale)
+        {
+            if (scale == 1f || From == null || From.Space == ActionSpace.Air)
+                return CloseFrame;
+            int length = Mathf.Max(1, Mathf.RoundToInt((CloseFrame - OpenFrame) * scale));
+            return Mathf.Min(From.Length + 1, Mathf.Max(OpenFrame + length, BufferFrom + 1));
+        }
+
+        internal int RuntimeInputCloseFrame(float scale)
+        {
+            int close = RuntimeCloseFrame(scale);
+            return BufferUntil <= 0 ? close :
+                Mathf.Clamp(InputCloseFrame + close - CloseFrame, BufferFrom + 1, close);
+        }
+
+        internal bool AllowsInput(int frame, float scale) => frame >= BufferFrom && frame < RuntimeInputCloseFrame(scale);
 
         internal bool MatchesResult(StrikeResult result) => RequiredResult switch
         {
@@ -62,10 +81,16 @@ namespace DemonsWithin
             DuelAction.Thrust => "T",
             DuelAction.ComboOpener => "C",
             DuelAction.AirOpener => "V",
+            DuelAction.Branch => "Z+LMB",
+            DuelAction.BranchLeft => "Z+A+LMB",
+            DuelAction.BranchRight => "Z+D+LMB",
             _ => input.ToString()
         };
 
-        internal ComboFeedback ClassifyInput(DuelActionAsset from, DuelAction input, int frame)
+        public static bool IsBranchInput(DuelAction input) =>
+            input is DuelAction.Branch or DuelAction.BranchLeft or DuelAction.BranchRight;
+
+        internal ComboFeedback ClassifyInput(DuelActionAsset from, DuelAction input, int frame, float windowScale)
         {
             bool tooEarly = false;
             bool hasRoute = false;
@@ -73,7 +98,7 @@ namespace DemonsWithin
             {
                 if (!Matches(link, from, input))
                     continue;
-                if (link.AllowsInput(frame))
+                if (link.AllowsInput(frame, windowScale))
                     return ComboFeedback.Buffered;
                 hasRoute = true;
                 tooEarly |= frame < link.BufferFrom;
@@ -81,15 +106,33 @@ namespace DemonsWithin
             return !hasRoute ? ComboFeedback.None : tooEarly ? ComboFeedback.TooEarly : ComboFeedback.TooLate;
         }
 
+        internal DuelActionAsset AirFollowup(DuelActionAsset from) =>
+            Links.Find(link => Matches(link, from, DuelAction.Quick) && link.To.Space == ActionSpace.Air)?.To;
+
+        internal ComboLink AirLink(DuelActionAsset from, DuelAction input, StrikeResult result)
+        {
+            ComboLink fallback = null;
+            foreach (ComboLink link in Links)
+            {
+                if (!Matches(link, from, input) || link.To.Space != ActionSpace.Air || !link.MatchesResult(result))
+                    continue;
+                if (link.RequiredResult != ComboCondition.Any)
+                    return link;
+                fallback ??= link;
+            }
+            return fallback;
+        }
+
         internal ComboLink Resolve(DuelActionAsset from, DuelAction input, int pressedFrame, int frame,
-            StrikeResult result, out ComboFeedback status)
+            StrikeResult result, out ComboFeedback status, float windowScale)
         {
             ComboLink fallback = null;
             bool waiting = false;
             bool rejected = false;
             foreach (ComboLink link in Links)
             {
-                if (!Matches(link, from, input) || !link.AllowsInput(pressedFrame) || frame >= link.CloseFrame)
+                if (!Matches(link, from, input) || !link.AllowsInput(pressedFrame, windowScale) ||
+                    frame >= link.RuntimeCloseFrame(windowScale))
                     continue;
                 if (!link.MatchesResult(result))
                 {

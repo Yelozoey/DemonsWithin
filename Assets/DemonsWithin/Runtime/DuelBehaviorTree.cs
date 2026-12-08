@@ -4,7 +4,7 @@ using UnityEngine;
 
 namespace DemonsWithin
 {
-    public enum DuelBehavior { FinishCommitted, Approach, RecoverSpacing, Strike }
+    public enum DuelBehavior { FinishCommitted, Approach, RecoverSpacing, Strike, ReadThreat }
     public enum DuelNodeState { Skipped, Failure, Running, Success }
 
     [Serializable]
@@ -18,6 +18,7 @@ namespace DemonsWithin
 
         public static List<DuelBehaviorNode> CreateDefaultOrder() => new()
         {
+            new() { Type = DuelBehavior.ReadThreat },
             new() { Type = DuelBehavior.FinishCommitted },
             new() { Type = DuelBehavior.Approach, MoveInput = 0.75f },
             new() { Type = DuelBehavior.RecoverSpacing, MoveInput = 0.55f },

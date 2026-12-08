@@ -6,7 +6,8 @@ namespace DemonsWithin
     internal sealed class DuelLucyPanel : MonoBehaviour
     {
         private static readonly string[] Categories = CategoryNames();
-        private static readonly string[] Roles = { "玩家", "心魔" };
+        private string[] roles, displayCategories;
+        private DuelUiProfile uiProfile;
         private DuelArena arena;
         private LucyCombatLibrary library;
         private LucyCombatEntry selected;
@@ -32,6 +33,8 @@ namespace DemonsWithin
                 return;
             }
 
+            if (!DuelUi.Visible("combat.library"))
+                return;
             previousTimeScale = Time.timeScale;
             Time.timeScale = 0f;
             Cursor.lockState = CursorLockMode.None;
@@ -57,20 +60,31 @@ namespace DemonsWithin
             float width = Mathf.Min(750f, Screen.width - 24f);
             float height = Mathf.Min(610f, Screen.height - 24f);
             var bounds = new Rect((Screen.width - width) / 2f, (Screen.height - height) / 2f, width, height);
+            using var layout = new DuelUi.Layout("combat.library", bounds);
+            if (uiProfile != DuelHotUpdate.Ui)
+            {
+                uiProfile = DuelHotUpdate.Ui;
+                roles = new[] { DuelArena.PlayerHudName, DuelArena.DemonHudName };
+                displayCategories = new string[Categories.Length];
+                for (int i = 0; i < Categories.Length; i++)
+                    displayCategories[i] = DuelUi.Text($"library.category.{i}", Categories[i]);
+            }
+            Color previousContentColor = GUI.contentColor;
+            GUI.contentColor = DuelUi.Color("library.text", previousContentColor);
             GUI.Box(bounds, GUIContent.none, GUI.skin.window);
             var content = new Rect(bounds.x + 14, bounds.y + 17, bounds.width - 28, bounds.height - 28);
             using (new GUILayout.AreaScope(content))
             {
                 using (new GUILayout.HorizontalScope())
                 {
-                    GUILayout.Label($"Lucy   ·   {library.Entries.Count} 个战斗片段");
+                    GUILayout.Label(DuelUi.Format("library.title", "Lucy   ·   {0} 个战斗片段", library.Entries.Count));
                     GUILayout.FlexibleSpace();
-                    if (GUILayout.Button("关闭  F4", GUILayout.Width(85f)))
+                    if (GUILayout.Button(DuelUi.Text("library.close", "关闭  F4"), GUILayout.Width(85f)))
                         Close();
                 }
 
                 int columns = width < 520f ? 3 : 5;
-                int newCategory = GUILayout.SelectionGrid(category, Categories, columns);
+                int newCategory = GUILayout.SelectionGrid(category, displayCategories, columns);
                 GUI.SetNextControlName("LucyAnimationSearch");
                 string newSearch = GUILayout.TextField(search);
                 if (newCategory != category || newSearch != search)
@@ -96,11 +110,11 @@ namespace DemonsWithin
                 using (new GUILayout.HorizontalScope())
                 {
                     if (!arena.IsComboTraining)
-                        useDemon = GUILayout.SelectionGrid(useDemon ? 1 : 0, Roles, 2, GUILayout.Width(140)) == 1;
+                        useDemon = GUILayout.SelectionGrid(useDemon ? 1 : 0, roles, 2, GUILayout.Width(140)) == 1;
                     bool trainingPair = arena.IsComboTraining && selected?.Partner != null;
                     using (new GuiEnabledScope(selected?.Clip != null && !trainingPair))
                     {
-                        if (GUILayout.Button(selected?.Partner != null ? "双人演示" : "场景演示"))
+                        if (GUILayout.Button(selected?.Partner != null ? DuelUi.Text("library.pair", "双人演示") : DuelUi.Text("library.preview", "场景演示")))
                         {
                             arena.DemonstrateLucy(selected, useDemon);
                             Close();
@@ -110,23 +124,24 @@ namespace DemonsWithin
                     {
                         using (new GuiEnabledScope(selected?.CanEquip == true && !trainingPair))
                         {
-                            if (GUILayout.Button(selected?.Kind == LucyCombatKind.Execution ? "装备终结演出并重开" : "装备并重开"))
+                            if (GUILayout.Button(selected?.Kind == LucyCombatKind.Execution ? DuelUi.Text("library.equip_finisher", "装备终结演出并重开") : DuelUi.Text("library.equip", "装备并重开")))
                             {
                                 arena.EquipLucy(selected, useDemon);
                                 Close();
                             }
                         }
                     }
-                    if (GUILayout.Button("恢复基础动作"))
+                    if (GUILayout.Button(DuelUi.Text("library.reset", "恢复基础动作")))
                     {
                         arena.ClearLucy();
                         Close();
                     }
                 }
 
-                GUILayout.Label(selected == null ? "选择片段。按名称搜索，例如 Kick、FightAvoid 或 Execution。" :
-                    $"{LucyCombatEntry.Label(selected.Kind)}   ·   {selected.Take}   ·   {selected.Action.Length} 帧");
+                GUILayout.Label(selected == null ? DuelUi.Text("library.hint", "选择片段。按名称搜索，例如 Kick、FightAvoid 或 Execution。") :
+                    DuelUi.Format("library.detail", "{0}   ·   {1}   ·   {2} 帧", DuelUi.Text($"library.category.{(int)selected.Kind + 1}", LucyCombatEntry.Label(selected.Kind)), selected.Take, selected.Action.Length));
             }
+            GUI.contentColor = previousContentColor;
         }
 
         private static string[] CategoryNames()

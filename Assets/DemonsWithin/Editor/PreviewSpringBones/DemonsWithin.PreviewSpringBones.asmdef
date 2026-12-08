@@ -1,0 +1,5 @@
+{
+    "name": "DemonsWithin.PreviewSpringBones",
+    "references": ["VRM10", "UniGLTF.Utils"],
+    "includePlatforms": ["Editor"]
+}

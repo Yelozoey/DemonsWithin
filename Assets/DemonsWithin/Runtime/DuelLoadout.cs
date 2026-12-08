@@ -4,10 +4,36 @@ using UnityEngine;
 namespace DemonsWithin
 {
     [Serializable]
+    public sealed class DuelJumpMotion
+    {
+        public AnimationClip Clip;
+        [Min(.01f)] public float Duration;
+        [HideInInspector] public Vector3[] Samples;
+
+        public bool IsValid => Clip != null && Duration > 0f && Samples is { Length: > 1 };
+
+        public Vector3 PositionAt(float seconds)
+        {
+            Vector3 position = SignedPositionAt(seconds);
+            position.y = Mathf.Max(0f, position.y);
+            return position;
+        }
+
+        internal Vector3 SignedPositionAt(float seconds)
+        {
+            float sample = Mathf.Clamp01(seconds / Duration) * (Samples.Length - 1);
+            int index = Mathf.Min((int)sample, Samples.Length - 2);
+            return Vector3.LerpUnclamped(Samples[index], Samples[index + 1], sample - index);
+        }
+    }
+
+    [Serializable]
     public sealed class DuelAirMoves
     {
         public DuelActionAsset NeutralLaunch, ForwardLaunch, SideLaunch, BackLaunch;
         public DuelActionAsset Quick, Delayed, Finisher, Landing;
+        public DuelActionAsset Dive, DiveLanding;
+        public DuelJumpMotion Jump;
         public AnimationClip FallLoop, Hit;
 
         public DuelActionAsset Launch(Vector2 input)
@@ -21,16 +47,37 @@ namespace DemonsWithin
         }
     }
 
+    [Serializable]
+    public sealed class DuelStyle
+    {
+        public string Name;
+        public DuelActionAsset Ground, Launch;
+    }
+
+    [Serializable]
+    public sealed class DuelDodgeMoves
+    {
+        public DuelActionAsset[] Fight, PreciseRear, Avoid, Slide, Long;
+        public DuelActionAsset Neutral, PreciseNeutral;
+    }
+
     [CreateAssetMenu(menuName = "Demons Within/Loadout")]
     public sealed class DuelLoadout : ScriptableObject
     {
+        public const float DefaultAttackRootMotionMultiplier = 3f;
+
         public DuelAnimationProfile Animation;
         public DuelCombo Combo;
         public DuelCombo AdditionalCombos;
+        public DuelCombo StyleChains;
+        public DuelStyle[] Styles;
+        public DuelDodgeMoves Dodges;
         public DuelActionAsset[] Actions;
         public DuelAirMoves Air;
         public AnimationClip[] DirectionalHits;
         public AnimationClip FrontDownHit;
+        [Min(0f), Tooltip("Scales attack root translation before collision and Motion Warping.")]
+        public float AttackRootMotionMultiplier = DefaultAttackRootMotionMultiplier;
 
         public static DuelLoadout Default => Resources.Load<DuelLoadout>("LucyDuelLoadout");
 

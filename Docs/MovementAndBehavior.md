@@ -4,13 +4,27 @@
 
 原有角色模型跟着胶囊一起按 50 Hz 固定步跳到新坐标，Animator 同样按固定步采样，镜头则每个渲染帧更新。渲染快于战斗步时，屏幕会接连看到相同的角色坐标，再看到一次完整步长的变化。锁定移动的方向切换还会从零开始播放新片段，使脚步相位出现额外跳变。[Unity 物理插值说明](https://docs.unity3d.com/cn/2023.1/Manual/rigidbody-interpolation.html)
 
-胶囊位置和碰撞继续由 CharacterController 在固定步更新。移动输入先投影到镜头轴或靶向轴，再转换为水平目标速度。用独立的步行加速度、奔跑加速度、刹车和反向加速度限制**速度向量**的变化，碰撞后用实际位移计算速度。闪避使用锁定于起手的方向，以及动作资产里的位移距离和时长。前段较快，末段递减，运动仍会撞到墙。无敌窗口沿用动作资产防御帧。
+胶囊位置和碰撞由 CharacterController 更新。玩家在自由和锁定视角下都以镜头的水平朝向为移动基准。锁定时角色面向目标，实际速度换算到角色局部坐标后选择步态。心魔按与玩家的相对方向走位。用独立的步行加速度、奔跑加速度、刹车和反向加速度限制**速度向量**的变化，碰撞后用实际位移计算速度。`Avoid`、`Slide` 和 `Dodge` 使用烘焙的 Root 平面轨迹，`FightAvoid` 使用动作配置的闪避距离和时长。无敌窗口沿用动作资产防御帧。
 
-模型、地面标记和镜头使用相同的插值位姿，Animancer 每渲染帧取样。攻击等其余动作的根位移按固定步提交到胶囊。走跑的循环速率由胶囊实际速度和表现配置的 Reference Speed 决定。靶向移动在方向分界加入滞后区，切换走路循环时保留步态相位。两项措施减轻滑步与抽动。压脚和骨骼步幅修正目前留给具体动画调优。[Unity CharacterController.Move](https://docs.unity3d.com/ScriptReference/CharacterController.Move.html) · [Epic 步幅修正与胶囊速度](https://dev.epicgames.com/documentation/unreal-engine/pose-warping-in-unreal-engine)
+玩家在地面按空格使用 `Slide` 方向动画。带方向键时向输入方向滑步，单按空格则向后滑步。空中仍可用右键下踢，落地后可滑步。心魔可从已配置的地面闪避动作中选招。
+
+模型、地面标记和镜头使用相同的插值位姿，Animancer 每渲染帧取样。攻击根位移按固定步提交到胶囊，地面攻击收招淡入会在同一渲染帧提交余下根位移。贴墙或贴人时，胶囊随碰撞结果移动，双腿通过 IK 保持脚位并依次抬步收回。走跑的循环速率由胶囊实际速度和表现配置的 Reference Speed 决定。靶向移动在方向分界加入滞后区，切换走路循环时保留步态相位。[Unity CharacterController.Move](https://docs.unity3d.com/ScriptReference/CharacterController.Move.html) · [Epic 步幅修正与胶囊速度](https://dev.epicgames.com/documentation/unreal-engine/pose-warping-in-unreal-engine)
+
+## 动画的水平根参考
+
+项目中的 Lucy Humanoid 动画统一将 `Root Transform Position (XZ)` 的 `Based Upon` 设为 **Center of Mass**。`Bake Into Pose`、Y 和根旋转按各片段配置。Lucy 动画包重新导入时，`DuelAnimationRootImport` 会应用同一 XZ 设置。Humanoid 动画以 Mecanim 的 Body Transform 表示身体质心。Origin 采用源文件定的水平根位置，Center of Mass 依据 Body Transform 选取水平根参考。混合时每段姿势都相对于自己的根，因此两段动画在交接点的相对骨骼坐标需要接近。[Unity 根运动手册](https://docs.unity3d.com/6000.0/Documentation/Manual/RootMotion.html) · [Unity 动画导入设置](https://docs.unity3d.com/6000.0/Documentation/Manual/class-AnimationClip.html#root-transform-position-xz)
+
+在 Unity 6000.6.8f1 的训练场和对战场，以相同的 FBX 和过渡时长对照四种组合，两个片段都用 Origin 时，从 Stop 最后一帧到淡入 Idle 后 0.22 秒，髋骨和双脚中点各移动约 15 厘米。两段都用 Center of Mass 时，这两个值降到 0.3 和 0.6 毫米。四组在淡入期间的胶囊位移均为 0。刹停位移在 Stop 播放期间提交，改用 Center of Mass 后，空地的胶囊刹停距离在这组测量中从 1.04 米变为 1.12 米，贴墙时维持约 0.60 米。
+
+上述位移数据来自 `Lucy_Run_F_Stop_Root` 和 `Lucy_Idle` 的对照。其他片段的根位移和交接脚位由各自的动画曲线决定。
+
+刹停和跳跃落地的症状、回退过的修法与复测步骤见[开发经验](DevelopmentLessons.md)。
 
 ## 自由镜头
 
-未锁定时，角色胸口的目标屏幕坐标约在横向 42%。镜头在角色右肩后方，构图给右侧保留视野。自由 Walk／Run、Sprint、锁定的原型垂直 FOV 分别是 48°、54°、51°，自由视角随 Sprint 起止平滑切换。锁定下可以走路和八向奔跑，实际进入 Sprint 时自动解除。公开演示可参考肩后构图，具体角度采用本原型的可调参数。把 Duel Camera Rig 挂到 Duel Camera 可以保存独立镜头配置。[《对马岛之魂》官方实机演示](https://blog.playstation.com/2020/05/12/thursdays-state-of-play-is-all-about-ghost-of-tsushima/)
+自由视角从右肩后方看向角色胸口，鼠标控制绕转。中键切换到跟踪双方的锁定视角。锁定镜头沿双方连线取景，侧向和向后距离分别使用基准臂长的 0.64 和 0.98 倍。普通走跑、冲刺和锁定的默认垂直 FOV 分别是 **44°、50°、47°**。两个镜头和 Cinemachine 输出都以世界 Y 轴确定画面竖直方向。Shift 加方向键实际进入冲刺后，镜头暂时切到较宽的自由视角。停止冲刺后自动恢复锁定，冲刺期间也可以用中键解除锁定。自由视角下停止冲刺时，FOV 向普通角度回落。
+
+训练场和对战场按 **F5** 打开 Camera 面板。三个目标角度可在 **25°–85°** 内设定。首次加载旧预设时，三个角度会各减 4°，下限仍是 25°。`FOV response` 控制自由镜头进出冲刺的响应，默认 **5.7/s**，约 0.4 秒完成 90% 的视野变化。`Mode blend` 控制自由与锁定镜头之间的 Cinemachine 淡化，默认 **0.35 秒**。滑杆即时生效，可保持面板打开并用 WASD + Shift 试跑。按 Done、F5 或 Esc 关闭并保存到本机，Restore defaults 恢复场景默认值。
 
 ## 攻击碰撞盒
 

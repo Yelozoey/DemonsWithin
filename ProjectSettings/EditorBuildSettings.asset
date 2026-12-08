@@ -6,6 +6,9 @@ EditorBuildSettings:
   serializedVersion: 2
   m_Scenes:
   - enabled: 1
+    path: Assets/DemonsWithin/Scenes/MainMenu.unity
+    guid: cfe476cc7a75480584841e2f781757cc
+  - enabled: 1
     path: Assets/DemonsWithin/Scenes/PhaseOneArena.unity
     guid: 43c1ed680e65c2147bfaaf4e301883d7
   - enabled: 1

@@ -82,7 +82,10 @@ namespace DemonsWithin
             pending.EndStep = step;
             pending.Result = result;
             if (pending.Status == OpportunityStatus.Eligible)
+            {
                 model.Observe(pending.Opener, pending.Distance, pending.Response);
+                model.Responses.Observe(pending);
+            }
             recording.RecordOpportunity(pending);
             LastOpportunity = pending;
             pending = null;
@@ -105,8 +108,12 @@ namespace DemonsWithin
             pending = new DuelOpportunity
             {
                 StartStep = step,
+                AttackSegment = demon.ComboLength,
+                StartPlayerPhase = player.Phase,
                 EndStep = -1,
                 Opener = move.Action,
+                Move = move,
+                Clip = move.Motions.Count > 0 && move.Motions[0].Clip != null ? move.Motions[0].Clip.name : move.name,
                 StartMetres = distance,
                 Distance = OpponentModel.Band(distance),
                 Status = status,
@@ -114,6 +121,8 @@ namespace DemonsWithin
                 ResponseFrame = -1f,
                 Choice = choice
             };
+            if (status == OpportunityStatus.Eligible)
+                pending.Prediction = model.Responses.Predict(pending, delta);
             if (status == OpportunityStatus.Eligible && player.Phase == FighterPhase.Guard)
                 RecordResponse(step, 0f, DuelResponse.Guard);
         }

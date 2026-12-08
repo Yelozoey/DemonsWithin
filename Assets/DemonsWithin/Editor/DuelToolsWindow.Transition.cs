@@ -13,6 +13,9 @@ namespace DemonsWithin.Editor
 
         [SerializeField] private PreviewRole previewRole;
         [SerializeField] private AnimationClip transitionFrom, transitionTo;
+        [SerializeField] private float transitionFallback = -1f;
+        [SerializeField] private DuelActionAsset routeSource, routeDestination;
+        [SerializeField] private int routeExitFrame;
         private GameObject animationModel;
         private DuelLoadout roleLoadout;
         private DuelCombo roleCombo;
@@ -25,10 +28,41 @@ namespace DemonsWithin.Editor
         private static readonly Color PlayHeadColor = new(0.99f, 0.76f, 0.38f);
 
         private float BlendLength => transitionFrom != null && transitionTo != null && profile != null
-            ? Mathf.Clamp(profile.FadeBetween(transitionFrom, transitionTo, profile.LocomotionFade),
+            ? Mathf.Clamp(profile.FadeBetween(transitionFrom, transitionTo,
+                transitionFallback >= 0f ? transitionFallback : profile.LocomotionFade),
                 0f, Mathf.Min(transitionFrom.length, transitionTo.length)) : 0f;
 
-        private float TransitionEnd => transitionFrom.length + transitionTo.length - BlendLength;
+        private float SourceStart => MotionSample(routeSource, routeExitFrame, progress: 0f);
+        private float SourceExit => routeSource != null ? MotionSample(routeSource, routeExitFrame)
+            : transitionFrom.length - BlendLength;
+        private float SourceSpeed => PreviewSpeed(routeSource, routeExitFrame);
+        private float DestinationSpeed => PreviewSpeed(routeDestination, 0);
+        private float SourceDuration => routeSource != null
+            ? (MotionSample(routeSource, routeExitFrame, progress: 1f) - SourceStart) / SourceSpeed : transitionFrom.length;
+        private float DestinationStart => MotionSample(routeDestination, 0, progress: 0f);
+        private float DestinationDuration => routeDestination != null
+            ? (MotionSample(routeDestination, 0, progress: 1f) - DestinationStart) / DestinationSpeed : transitionTo.length;
+        private float TransitionCross => Mathf.Max(0f, SourceExit - SourceStart) / SourceSpeed;
+        private float TransitionEnd => TransitionCross + Mathf.Max(DestinationDuration, BlendLength);
+
+        private static float MotionSample(DuelActionAsset move, int frame, float progress = -1f)
+        {
+            int index = move != null ? move.MotionAt(frame) : -1;
+            if (index < 0)
+                return 0f;
+            ActionMotion part = move.Motions[index];
+            return part.ClipTime(progress >= 0f ? progress : Mathf.InverseLerp(part.Frame, move.MotionEnd(index), frame));
+        }
+
+        private static float PreviewSpeed(DuelActionAsset move, int frame)
+        {
+            int index = move != null ? move.MotionAt(frame) : -1;
+            if (index < 0)
+                return 1f;
+            ActionMotion part = move.Motions[index];
+            return Mathf.Max(.001f, (part.ClipTime(1f) - part.ClipTime(0f)) * move.Rate /
+                (move.MotionEnd(index) - part.Frame));
+        }
 
         private void SetPreviewRole(PreviewRole role)
         {
@@ -38,9 +72,19 @@ namespace DemonsWithin.Editor
                 ? new SerializedObject(fighter).FindProperty("loadout")?.objectReferenceValue as DuelLoadout
                 : null;
             roleLoadout = loadout != null ? loadout : DuelLoadout.Default;
+            preview.Loadout = roleLoadout;
+            preview.IdleSkirtAngle = 0f;
+            preview.SkirtLimbCollision = false;
+            if (animationModel != null && animationModel.TryGetComponent(out FighterPresentation view) &&
+                view.AvatarPrefab != null)
+            {
+                preview.IdleSkirtAngle = view.IdleSkirtAngle;
+                preview.SkirtLimbCollision = view.SkirtLimbCollision;
+                animationModel = view.AvatarPrefab;
+            }
             profile = roleLoadout?.Animation;
-            roleCombo = roleLoadout?.Combo;
-            roleAdditionalCombos = roleLoadout?.AdditionalCombos;
+            roleCombo = InPlayerStyles ? roleLoadout.StyleChains : roleLoadout?.Combo;
+            roleAdditionalCombos = InPlayerStyles ? null : roleLoadout?.AdditionalCombos;
             if (DuelAnimationPreview.ResolveAnimator(animationModel) == null)
                 animationModel = profile?.PreviewModel;
             if (profile != null)
@@ -49,6 +93,8 @@ namespace DemonsWithin.Editor
                 transitionFrom ??= initial?.From ?? profile.Idle;
                 transitionTo ??= initial?.To ?? profile.Forward?.Loop;
             }
+            if (routeSource == null && routeDestination == null)
+                BindSelectedTransition();
             playing = false;
         }
 
@@ -60,6 +106,9 @@ namespace DemonsWithin.Editor
         }
 
         private GameObject PreviewModel => animationModel != null ? animationModel : profile?.PreviewModel;
+
+        private bool InPlayerStyles => previewRole == PreviewRole.Player &&
+            roleLoadout?.StyleChains != null && roleLoadout.Styles?.Length > 0;
 
         private void DrawTransitionWorkspace(Rect left, Rect right)
         {
@@ -84,11 +133,51 @@ namespace DemonsWithin.Editor
             }
 
             float length = BlendLength;
-            float cross = transitionFrom.length - length;
+            float cross = TransitionCross;
             float nextTime = Mathf.Max(0f, blendTime - cross);
             float weight = blendTime < cross ? 0f : length <= 0f ? 1f : Mathf.Clamp01(nextTime / length);
-            preview.Draw(right, PreviewModel, transitionFrom, Mathf.Min(blendTime, transitionFrom.length),
-                transitionTo, nextTime, weight, firstExit: cross);
+            float firstTime = SourceStart + Mathf.Min(blendTime, SourceDuration) * SourceSpeed;
+            float secondTime = DestinationStart + Mathf.Min(nextTime, DestinationDuration) * DestinationSpeed;
+            float? flightHeight = null;
+            float firstOffset = routeSource?.Space == ActionSpace.Air ? -routeSource.AirPoseOffset : 0f;
+            float secondOffset = routeDestination?.Space == ActionSpace.Air ? -routeDestination.AirPoseOffset : 0f;
+            if (routeSource?.ExtractedAirHeight == true || routeDestination?.ExtractedAirHeight == true)
+            {
+                DuelStyle style = roleLoadout?.Styles != null && routeStyle < roleLoadout.Styles.Length
+                    ? roleLoadout.Styles[routeStyle] : null;
+                float hover = routeSource?.Space == ActionSpace.GroundLaunch
+                    ? RiseTo(routeSource, routeExitFrame) : RiseTo(style?.Launch, style?.Launch?.Length ?? 0);
+                int index = routeSource?.MotionAt(routeExitFrame) ?? -1;
+                int start = index >= 0 ? routeSource.Motions[index].Frame : 0;
+                float firstHeight = routeSource?.Space switch
+                {
+                    ActionSpace.GroundLaunch => RiseTo(routeSource, Mathf.Min(routeExitFrame, start + blendTime * routeSource.Rate)),
+                    ActionSpace.Air => hover,
+                    _ => transitionFrom == roleLoadout?.Air?.FallLoop ? hover : 0f
+                };
+                float secondHeight = routeDestination?.Space switch
+                {
+                    ActionSpace.GroundLaunch => RiseTo(routeDestination, nextTime * routeDestination.Rate),
+                    ActionSpace.Air => hover,
+                    _ => transitionTo == roleLoadout?.Air?.FallLoop ? hover : 0f
+                };
+                flightHeight = Mathf.Lerp(firstHeight, secondHeight, weight);
+                firstOffset = secondOffset = 0f;
+            }
+            preview.Draw(right, PreviewModel, transitionFrom, firstTime, transitionTo, secondTime, weight,
+                firstExit: SourceExit, firstStart: SourceStart, secondStart: DestinationStart,
+                baseOffset: Vector3.up * Mathf.Lerp(firstOffset, secondOffset, weight),
+                followPose: routeSource != null || routeDestination != null, flightHeight: flightHeight);
+        }
+
+        private static float RiseTo(DuelActionAsset launch, float frame)
+        {
+            if (launch?.LaunchHeight == null)
+                return 0f;
+            float height = launch.LaunchHeight.Evaluate(frame);
+            for (int i = 0; i < frame; i++)
+                height = Mathf.Max(height, launch.LaunchHeight.Evaluate(i));
+            return height;
         }
 
         private void DrawClipPicker(string label, AnimationClip clip, int slot, Action<AnimationClip> select)
@@ -101,6 +190,7 @@ namespace DemonsWithin.Editor
             var dropdown = new AnimationClipMenu(clipMenus[slot], chosen =>
             {
                 select(chosen);
+                BindSelectedTransition();
                 blendTime = 0f;
                 playing = false;
                 Repaint();
@@ -108,18 +198,36 @@ namespace DemonsWithin.Editor
             dropdown.Show(button);
         }
 
+        private void BindSelectedTransition()
+        {
+            transitionFallback = -1f;
+            routeSource = routeDestination = null;
+            if (!InPlayerStyles || transitionFrom == null || transitionTo == null)
+                return;
+
+            ComboLink link = roleLoadout.StyleChains.Links.Find(item => item.IsValid &&
+                (item.From.ExtractedAirHeight || item.To.ExtractedAirHeight) &&
+                ClipAt(item.From, item.OpenFrame) == transitionFrom && ClipAt(item.To, 0) == transitionTo);
+            if (link == null)
+                return;
+            routeSource = link.From;
+            routeDestination = link.To;
+            routeExitFrame = link.OpenFrame;
+            transitionFallback = routeDestination.Motions[routeDestination.MotionAt(0)].Fade;
+        }
+
         private void DrawBlendTimeline()
         {
             Rect section = GUILayoutUtility.GetRect(20f, 128f, GUILayout.ExpandWidth(true));
             float left = section.x + 9f;
             float width = Mathf.Max(10f, section.width - 18f);
-            float total = Mathf.Max(0.001f, transitionFrom.length + transitionTo.length);
+            float total = Mathf.Max(0.001f, Mathf.Max(TransitionCross + BlendLength, TransitionEnd));
             float pixelsPerSecond = width / total;
             float blend = BlendLength;
-            float firstEnd = left + transitionFrom.length * pixelsPerSecond;
-            float secondStart = firstEnd - blend * pixelsPerSecond;
+            float secondStart = left + TransitionCross * pixelsPerSecond;
+            float firstEnd = secondStart + blend * pixelsPerSecond;
             Rect first = new(left, section.y + 33f, firstEnd - left, 24f);
-            Rect second = new(secondStart, section.y + 68f, transitionTo.length * pixelsPerSecond, 24f);
+            Rect second = new(secondStart, section.y + 68f, Mathf.Max(blend, DestinationDuration) * pixelsPerSecond, 24f);
             Rect ruler = new(left, section.y + 6f, width, 22f);
             Rect blendBar = new(secondStart, first.y, Mathf.Max(1f, firstEnd - secondStart), second.yMax - first.y);
 
@@ -165,7 +273,7 @@ namespace DemonsWithin.Editor
                 {
                     float next = dragBlend - (pointer.mousePosition.x - dragStart) / dragPixelsPerSecond;
                     SaveTransitionLength(next);
-                    blendTime = transitionFrom.length - BlendLength;
+                    blendTime = TransitionCross;
                 }
                 else
                     ScrubTransition(pointer.mousePosition.x, left, pixelsPerSecond);

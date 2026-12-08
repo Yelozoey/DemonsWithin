@@ -1,0 +1,63 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width,initial-scale=1">
+  <title>心魔 · 内测对局</title>
+  <link rel="stylesheet" href="/dashboard.css">
+  <script defer src="/dashboard.js"></script>
+</head>
+<body>
+  <main>
+    <header class="masthead">
+      <h1>心魔 <span>内测对局</span></h1>
+      <span id="receiver" class="status">正在连接</span>
+    </header>
+    <section class="totals" aria-label="对局统计">
+      <div class="stat"><span>累计接收</span><strong id="received">—</strong></div>
+      <div class="stat"><span>玩家胜</span><strong id="win">—</strong></div>
+      <div class="stat"><span>玩家负</span><strong id="loss">—</strong></div>
+      <div class="stat"><span>平局</span><strong id="draw">—</strong></div>
+      <div class="stat"><span>未完成</span><strong id="abandoned">—</strong></div>
+    </section>
+    <section class="panel">
+      <header class="section-head">
+        <h2>最近对局</h2>
+        <div class="tools"><span id="updated"></span><button id="refresh" type="button">刷新</button></div>
+      </header>
+      <p id="empty" class="empty" role="status">正在读取对局</p>
+      <div class="table-scroll" id="table-wrap" hidden>
+        <table>
+          <thead><tr><th>接收时间</th><th>平台</th><th>模式</th><th>结果</th><th>时长</th><th>操作</th><th>LLM 事件</th></tr></thead>
+          <tbody id="matches"></tbody>
+        </table>
+      </div>
+    </section>
+    <section class="panel detail" id="detail" hidden>
+      <header class="section-head">
+        <h2>对局明细</h2>
+        <button id="close-detail" type="button">收起</button>
+      </header>
+      <p class="match-info" id="match-info" aria-live="polite"></p>
+      <div class="records" id="records">
+        <div><h3>最近操作</h3><ul id="input"></ul></div>
+        <div><h3>最近决策</h3><ul id="decisions"></ul></div>
+        <div><h3>心魔出招</h3><ul id="actions"></ul></div>
+      </div>
+      <section id="response-panel" class="response-panel" hidden aria-labelledby="response-title">
+        <header class="section-head">
+          <h3 id="response-title">玩家反应回放</h3>
+          <span id="response-metrics" class="tools"></span>
+        </header>
+        <p id="response-empty" class="empty" hidden>本局没有可用的交手样本</p>
+        <div class="table-scroll response-scroll" id="response-table" hidden>
+          <table>
+            <thead><tr><th>时间</th><th>心魔起手</th><th>出招距离</th><th>出招前预测</th><th>实际反应</th><th>记录来源</th></tr></thead>
+            <tbody id="responses"></tbody>
+          </table>
+        </div>
+      </section>
+    </section>
+  </main>
+</body>
+</html>

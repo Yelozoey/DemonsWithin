@@ -49,7 +49,9 @@ namespace DemonsWithin.Editor
             DuelAnimationProfile animation = Create<DuelAnimationProfile>(Combat + "/LucyAnimation.asset", asset =>
             {
                 asset.PreviewModel = AssetDatabase.LoadAssetAtPath<GameObject>("Assets/DemonsWithin/Prefabs/Player.prefab");
-                asset.Idle = Clip(Lucy + "/Animation/Battle/Inplace/Lucy_Fight_Idle_Inplace.FBX");
+                asset.Idle = Clip(Lucy + "/Animation/Lucy_Idle.FBX");
+                asset.CombatIdle = Clip(Lucy + "/Animation/Battle/Root/Lucy_Fight_Idle_Root.FBX");
+                asset.CombatToIdle = Clip(Lucy + "/Animation/Battle/Root/Lucy_Fight2Idle_Root.FBX");
                 asset.Forward = Motion("Walk_F_Start", "Fight_Walk_F", "Walk_F_End");
                 asset.Back = Motion("Walk_B_Start", "Fight_Walk_B", "Walk_B_End");
                 asset.Left = Motion("Walk_L_Start", "Fight_Walk_L", "Walk_L_End");
@@ -101,7 +103,7 @@ namespace DemonsWithin.Editor
         {
             Start = Clip(Walk + "Lucy_" + start + "_Inplace.FBX"),
             Loop = Clip(Walk + "Lucy_" + loop + "_Inplace.FBX"),
-            Stop = Clip(Walk + "Lucy_" + stop + "_Inplace.FBX")
+            Stop = Clip(Lucy + "/Animation/Movement/Root/Lucy_" + stop + "_Root.FBX")
         };
 
         private static AnimationClip Clip(string path)

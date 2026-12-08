@@ -105,6 +105,15 @@
           "initialStateCheck": false
         },
         {
+          "name": "Jump",
+          "type": "Button",
+          "id": "66c8db63-5b48-419a-9268-8edee83a823e",
+          "expectedControlType": "Button",
+          "processors": "",
+          "interactions": "",
+          "initialStateCheck": false
+        },
+        {
           "name": "Reset",
           "type": "Button",
           "id": "730c7a9d-42e0-4d5c-9ff8-00000000000d",
@@ -126,6 +135,24 @@
           "name": "ReleaseCursor",
           "type": "Button",
           "id": "730c7a9d-42e0-4d5c-9ff8-00000000000f",
+          "expectedControlType": "Button",
+          "processors": "",
+          "interactions": "",
+          "initialStateCheck": false
+        },
+        {
+          "name": "CameraSettings",
+          "type": "Button",
+          "id": "7b95f1aa-40c9-4832-b01c-e4c97012343a",
+          "expectedControlType": "Button",
+          "processors": "",
+          "interactions": "",
+          "initialStateCheck": false
+        },
+        {
+          "name": "ToggleHud",
+          "type": "Button",
+          "id": "5905b72d-6036-4581-8536-43fcdeb4a132",
           "expectedControlType": "Button",
           "processors": "",
           "interactions": "",
@@ -177,9 +204,63 @@
           "initialStateCheck": false
         },
         {
+          "name": "BlinkStrike",
+          "type": "Button",
+          "id": "43d9ad5b-8024-461b-8c2e-5f479022fc76",
+          "expectedControlType": "Button",
+          "processors": "",
+          "interactions": "",
+          "initialStateCheck": false
+        },
+        {
           "name": "AirOpener",
           "type": "Button",
           "id": "730c7a9d-42e0-4d5c-9ff8-000000000150",
+          "expectedControlType": "Button",
+          "processors": "",
+          "interactions": "",
+          "initialStateCheck": false
+        },
+        {
+          "name": "StyleOne",
+          "type": "Button",
+          "id": "1e4b26fc-660f-50ef-9d11-5c83302e440b",
+          "expectedControlType": "Button",
+          "processors": "",
+          "interactions": "",
+          "initialStateCheck": false
+        },
+        {
+          "name": "StyleTwo",
+          "type": "Button",
+          "id": "389d426d-c2dd-5bad-8da1-ce5bc26de37d",
+          "expectedControlType": "Button",
+          "processors": "",
+          "interactions": "",
+          "initialStateCheck": false
+        },
+        {
+          "name": "StyleThree",
+          "type": "Button",
+          "id": "d8afc66b-f8aa-52e5-825a-df158f5bdcac",
+          "expectedControlType": "Button",
+          "processors": "",
+          "interactions": "",
+          "initialStateCheck": false
+        },
+        {
+          "name": "StyleFour",
+          "type": "Button",
+          "id": "49cdbfad-c61d-5336-976b-c4265c822267",
+          "expectedControlType": "Button",
+          "processors": "",
+          "interactions": "",
+          "initialStateCheck": false
+        },
+        {
+          "name": "ComboBranchModifier",
+          "type": "Button",
+          "id": "346f205c-6099-4ed3-ad86-368557d2ae94",
           "expectedControlType": "Button",
           "processors": "",
           "interactions": "",
@@ -333,7 +414,7 @@
         {
           "name": "",
           "id": "730c7a9d-42e0-4d5c-9ff8-00000000001d",
-          "path": "<Keyboard>/f",
+          "path": "<Keyboard>/x",
           "interactions": "",
           "processors": "",
           "groups": "",
@@ -349,6 +430,28 @@
           "processors": "",
           "groups": "",
           "action": "Dodge",
+          "isComposite": false,
+          "isPartOfComposite": false
+        },
+        {
+          "name": "",
+          "id": "56e5f7da-a0eb-4a51-909b-0575f4e2caa4",
+          "path": "<Keyboard>/leftCtrl",
+          "interactions": "",
+          "processors": "",
+          "groups": "",
+          "action": "Jump",
+          "isComposite": false,
+          "isPartOfComposite": false
+        },
+        {
+          "name": "",
+          "id": "c4154ebe-4e79-428a-9c88-78a287fc12e7",
+          "path": "<Keyboard>/rightCtrl",
+          "interactions": "",
+          "processors": "",
+          "groups": "",
+          "action": "Jump",
           "isComposite": false,
           "isPartOfComposite": false
         },
@@ -382,6 +485,17 @@
           "processors": "",
           "groups": "",
           "action": "ReleaseCursor",
+          "isComposite": false,
+          "isPartOfComposite": false
+        },
+        {
+          "name": "",
+          "id": "5905b72d-6036-4581-8536-43fcdeb4a133",
+          "path": "<Keyboard>/h",
+          "interactions": "",
+          "processors": "",
+          "groups": "",
+          "action": "ToggleHud",
           "isComposite": false,
           "isPartOfComposite": false
         },
@@ -432,7 +546,7 @@
         {
           "name": "",
           "id": "730c7a9d-42e0-4d5c-9ff8-000000000141",
-          "path": "<Keyboard>/leftCtrl",
+          "path": "<Keyboard>/leftAlt",
           "interactions": "",
           "processors": "",
           "groups": "",
@@ -443,7 +557,7 @@
         {
           "name": "",
           "id": "730c7a9d-42e0-4d5c-9ff8-000000000142",
-          "path": "<Keyboard>/rightCtrl",
+          "path": "<Keyboard>/rightAlt",
           "interactions": "",
           "processors": "",
           "groups": "",
@@ -470,6 +584,83 @@
           "processors": "",
           "groups": "",
           "action": "AirOpener",
+          "isComposite": false,
+          "isPartOfComposite": false
+        },
+        {
+          "name": "",
+          "id": "bbe77252-8cb9-5293-b672-aadaeebbe155",
+          "path": "<Keyboard>/1",
+          "interactions": "",
+          "processors": "",
+          "groups": "",
+          "action": "StyleOne",
+          "isComposite": false,
+          "isPartOfComposite": false
+        },
+        {
+          "name": "",
+          "id": "ebc9621e-c914-54bf-8d7f-53d703bc4377",
+          "path": "<Keyboard>/2",
+          "interactions": "",
+          "processors": "",
+          "groups": "",
+          "action": "StyleTwo",
+          "isComposite": false,
+          "isPartOfComposite": false
+        },
+        {
+          "name": "",
+          "id": "852a768a-7aa7-5d87-9452-30a54303e95d",
+          "path": "<Keyboard>/3",
+          "interactions": "",
+          "processors": "",
+          "groups": "",
+          "action": "StyleThree",
+          "isComposite": false,
+          "isPartOfComposite": false
+        },
+        {
+          "name": "",
+          "id": "5003ad32-1e43-5853-9505-0d4ed512606c",
+          "path": "<Keyboard>/4",
+          "interactions": "",
+          "processors": "",
+          "groups": "",
+          "action": "StyleFour",
+          "isComposite": false,
+          "isPartOfComposite": false
+        },
+        {
+          "name": "",
+          "id": "26f3c432-1b3b-4212-935c-693199f79634",
+          "path": "<Keyboard>/g",
+          "interactions": "",
+          "processors": "",
+          "groups": "",
+          "action": "BlinkStrike",
+          "isComposite": false,
+          "isPartOfComposite": false
+        },
+        {
+          "name": "",
+          "id": "9d4c0115-1a25-4155-8b18-b1ca1b02c404",
+          "path": "<Keyboard>/f5",
+          "interactions": "",
+          "processors": "",
+          "groups": "",
+          "action": "CameraSettings",
+          "isComposite": false,
+          "isPartOfComposite": false
+        },
+        {
+          "name": "",
+          "id": "4caed822-b894-48f8-9ddd-596ed01eac38",
+          "path": "<Keyboard>/z",
+          "interactions": "",
+          "processors": "",
+          "groups": "",
+          "action": "ComboBranchModifier",
           "isComposite": false,
           "isPartOfComposite": false
         }

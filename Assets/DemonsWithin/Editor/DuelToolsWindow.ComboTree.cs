@@ -86,7 +86,9 @@ namespace DemonsWithin.Editor
 
         private void ChooseDefaultComboRoot()
         {
-            DuelActionAsset root = battleDomain == 0 ? roleLoadout?.Find(DuelAction.Quick) : roleLoadout?.Air?.NeutralLaunch;
+            DuelActionAsset root = InPlayerStyles
+                ? (battleDomain == 0 ? roleLoadout.Styles[0]?.Ground : roleLoadout.Styles[0]?.Launch)
+                : (battleDomain == 0 ? roleLoadout?.Find(DuelAction.Quick) : roleLoadout?.Air?.NeutralLaunch);
             if (root == null && comboLibrary != null)
             {
                 string source = battleDomain == 0 ? "Lucy_FightFist02_1_Root" : "Lucy_Air_Attack_Combo01_1_Root";
@@ -101,7 +103,19 @@ namespace DemonsWithin.Editor
             DuelActionAsset quick = roleLoadout?.Find(DuelAction.Quick);
             DuelActionAsset alternate = roleCombo?.AlternateOpener;
             var seen = new HashSet<DuelActionAsset> { quick, alternate };
-            if (battleDomain == 0)
+            if (InPlayerStyles)
+            {
+                for (int i = 0; i < roleLoadout.Styles.Length; i++)
+                {
+                    DuelStyle style = roleLoadout.Styles[i];
+                    if (style == null)
+                        continue;
+                    DuelActionAsset root = battleDomain == 0 ? style.Ground : style.Launch;
+                    AddComboRoot(menu, $"实战流式/{i + 1} {style.Name} · ", root);
+                    seen.Add(root);
+                }
+            }
+            else if (battleDomain == 0)
             {
                 AddComboRoot(menu, "实战入口/左键 · ", quick);
                 AddComboRoot(menu, "实战入口/C · ", alternate);

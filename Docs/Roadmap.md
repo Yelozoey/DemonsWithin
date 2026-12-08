@@ -24,7 +24,7 @@
 
 第一阶段的灰盒原型已生成。Unity Play Mode 已验证动画循环、移动、距离判定、一次命中、格挡、弹反时机、识破、闪避与重开。正式动作、音效和真人手感评估仍可在后续迭代中接入。
 
-打开 `Assets/DemonsWithin/Scenes/PhaseOneArena.unity` 后进入 Play。WASD 奔跑，中键锁定对手，Ctrl 走路，Shift + 方向键冲刺，空格闪避。新版操作、连招窗口、动画过渡与动作时间轴见[移动与动作编辑](CombatAuthoring.md)。
+打开 `Assets/DemonsWithin/Scenes/PhaseOneArena.unity` 后进入 Play。WASD 奔跑，中键锁定对手，Alt + 方向键走路，Shift + 方向键冲刺，Ctrl 跳跃，空格闪避。新版操作、连招窗口、动画过渡与动作时间轴见[移动与动作编辑](CombatAuthoring.md)。
 
 ## 第二阶段游玩
 

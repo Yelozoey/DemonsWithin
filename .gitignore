@@ -8,10 +8,17 @@
 /[Bb]uilds/
 /[Mm]emoryCaptures/
 /[Rr]ecordings/
+/PlaytestData/
+/demons-telemetry.json
+/Assets/DemonsWithin/Resources/DuelHotUpdateConfig.json
+/Assets/DemonsWithin/Resources/DuelHotUpdateConfig.json.meta
+/Tools/HotUpdate/Payload/bin/
+/Tools/HotUpdate/Payload/obj/
 /.vs/
 /.vscode/
 /.idea/
 *.csproj
+!/Tools/HotUpdate/Payload/DemonsWithin.Live.csproj
 *.sln
 *.slnx
 *.unitypackage
@@ -23,3 +30,14 @@ __pycache__/
 /Assets/Lucy/
 /Assets/Lucy.meta
 /Packages/com.kybernetik.animancer/
+/Assets/DemonsWithin/Resources/DuelAvatars/*.vrm
+
+# Local inference, telemetry and update signing material
+/.ollama/
+/Ollama/
+*.gguf
+*.safetensors
+*.pem
+*.pfx
+*.sqlite
+*.sqlite3

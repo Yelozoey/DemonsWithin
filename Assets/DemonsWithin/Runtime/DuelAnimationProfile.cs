@@ -27,13 +27,40 @@ namespace DemonsWithin
     public sealed class DuelAnimationProfile : ScriptableObject
     {
         public GameObject PreviewModel;
-        public AnimationClip Idle;
+        public AnimationClip Idle, CombatIdle, CombatToIdle;
+        public List<AnimationClip> DirectAttackRecovery = new();
         public LocomotionClips Forward, Back, Left, Right, Run;
         public LocomotionClips ForwardRight, BackRight, BackLeft, ForwardLeft;
         public LocomotionClips[] RunDirections;
         public LocomotionClips Sprint;
         [Min(0)] public float LocomotionFade = 0.12f;
+        [Min(0)] public float AirRecoveryFade = 0.18f;
         public List<AnimationFade> Fades = new();
+
+        internal bool ReturnsToIdle(ActionMotion motion) =>
+            motion != null && motion.ClipOut >= .999f && DirectAttackRecovery.Contains(motion.Clip);
+
+        internal AnimationClip StopFor(LocomotionClips movement, DuelGait gait)
+        {
+            if (movement == null)
+                return null;
+            if (movement.Stop != null)
+                return movement.Stop;
+            if (gait == DuelGait.Run && RunDirections?.Length == 8)
+                return Array.IndexOf(RunDirections, movement) switch
+                {
+                    0 or 1 or 7 => Run?.Stop,
+                    2 => Right?.Stop,
+                    3 or 4 or 5 => Back?.Stop,
+                    6 => Left?.Stop,
+                    _ => null
+                };
+            if (movement == ForwardRight || movement == ForwardLeft)
+                return Forward?.Stop;
+            if (movement == BackRight || movement == BackLeft)
+                return Back?.Stop;
+            return null;
+        }
 
         public float FadeBetween(AnimationClip from, AnimationClip to, float fallback)
         {

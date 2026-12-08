@@ -19,18 +19,22 @@ namespace DemonsWithin.Editor
         private Vector2 origin, screenDirection;
         private Vector3 direction;
         private Vector3 frameOrigin;
+        private float frameYaw;
         private float dragAngle;
         private int activeAxis;
+        private int editingStrike;
         private bool changed;
 
         public bool IsDragging => editing != null;
 
         public void Cancel() => editing = null;
 
-        public void Draw(Rect view, Camera camera, DuelActionAsset action, BoxGizmoMode mode, Vector3 previewOrigin)
+        public void Draw(Rect view, Camera camera, DuelActionAsset action, BoxGizmoMode mode, Vector3 previewOrigin,
+            float previewYaw, int strikeIndex)
         {
-            AttackBox local = action.HitBox;
-            AttackBox box = new(local.Center + previewOrigin, local.Size, local.Yaw);
+            AttackBox local = action.HitBoxForStrike(strikeIndex);
+            AttackBox box = new(Quaternion.AngleAxis(previewYaw, Vector3.up) * local.Center + previewOrigin,
+                local.Size, local.Yaw + previewYaw);
             Event pointer = Event.current;
             Vector2 mouse = pointer.mousePosition;
             int control = GUIUtility.GetControlID(FocusType.Passive, view);
@@ -54,7 +58,9 @@ namespace DemonsWithin.Editor
 
                 GUIUtility.hotControl = control;
                 editing = action;
+                editingStrike = strikeIndex;
                 frameOrigin = previewOrigin;
+                frameYaw = previewYaw;
                 initial = box;
                 dragMode = mode;
                 origin = mouse;
@@ -115,10 +121,8 @@ namespace DemonsWithin.Editor
                 Undo.RegisterCompleteObjectUndo(editing, "编辑攻击碰撞盒");
                 changed = true;
             }
-            editing.CustomHitBox = true;
-            editing.HitBoxCenter = center - frameOrigin;
-            editing.HitBoxSize = size;
-            editing.HitBoxYaw = Mathf.DeltaAngle(0f, yaw);
+            Vector3 localCenter = Quaternion.AngleAxis(-frameYaw, Vector3.up) * (center - frameOrigin);
+            editing.SetStrikeHitBox(editingStrike, new AttackBox(localCenter, size, Mathf.DeltaAngle(frameYaw, yaw)));
             EditorUtility.SetDirty(editing);
         }
 

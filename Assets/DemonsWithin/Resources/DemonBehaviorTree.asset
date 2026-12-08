@@ -15,6 +15,11 @@ MonoBehaviour:
   AttackRangeMargin: 0.15
   BaselineProbeInterval: 3
   Nodes:
+  - Type: 4
+    Enabled: 1
+    MoveInput: 0.75
+    NearDistance: 1.35
+    Cooldown: 0.48
   - Type: 0
     Enabled: 1
     MoveInput: 0.75

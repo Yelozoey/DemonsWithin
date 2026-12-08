@@ -16,8 +16,8 @@ MonoBehaviour:
   FrameRate: 60
   Duration: 87
   Attack: 1
-  HitStart: 49
-  HitEnd: 57
+  HitStart: 17
+  HitEnd: 24
   DefenseStart: 0
   DefenseEnd: 0
   Reach: 1.9
@@ -25,6 +25,38 @@ MonoBehaviour:
   Damage: 26
   RootMotionScale: 1
   ApplyRootYaw: 0
+  MotionWarp:
+    Enabled: 1
+    StartFrame: 4
+    EndFrame: 49
+    TargetDistance: 0.988
+    AcquireDistance: 3.45
+    FacingAngle: 48
+    MaxCorrection: 1.45
+    Curve:
+      serializedVersion: 2
+      m_Curve:
+      - serializedVersion: 3
+        time: 0
+        value: 0
+        inSlope: 0
+        outSlope: 0
+        tangentMode: 0
+        weightedMode: 0
+        inWeight: 0
+        outWeight: 0
+      - serializedVersion: 3
+        time: 1
+        value: 1
+        inSlope: 0
+        outSlope: 0
+        tangentMode: 0
+        weightedMode: 0
+        inWeight: 0
+        outWeight: 0
+      m_PreInfinity: 2
+      m_PostInfinity: 2
+      m_RotationOrder: 4
   Motions:
   - Frame: 0
     Clip: {fileID: -7518197306476375934, guid: 9f31c1089a374ed4eb93dbc69252fa97, type: 3}
@@ -39,7 +71,7 @@ MonoBehaviour:
     Effect: {fileID: 0}
     LocalOffset: {x: 0, y: 1, z: 0}
     EffectLifetime: 3
-  - Frame: 49
+  - Frame: 17
     Track: 0
     Event: HitWindowOpen
     Audio: {fileID: 0}
