@@ -49,11 +49,17 @@ namespace DemonsWithin
         public string Clip;
         public DuelDistance Distance;
         public float StartMetres, ResponseFrame;
+        internal float WindupSeconds, RadialMetres;
         public OpportunityStatus Status;
         public DuelResponse Response;
         public StrikeResult Result;
         public OpponentChoice Choice;
         internal DuelResponsePrediction Prediction;
+        internal int[] SharedRetreatSteps;
+        internal bool InactiveReset;
+        internal int TellIndex;
+        internal string SequenceForecast;
+        internal int[] SequenceEvidence;
     }
 
     [Serializable]
@@ -67,6 +73,68 @@ namespace DemonsWithin
 
     public sealed class DuelRecording
     {
+        // Optional local diagnostics only. Never append dense samples to round telemetry.
+        [Serializable]
+        internal sealed class Decision
+        {
+            public int step, active, eligible, plan, intentPlan;
+            public float time, distance, wait, footwork, pressure, hitIn, retreatP, retreatN, parryP, parryN;
+            public float planTime, windowTime;
+            public bool threat, ready, canReact, inRange, probe, pending, consumed, started;
+            public string mode, baseline, candidate, tactic, guardAdjustment, move, action, branch, gait, goal, pause;
+            public string[] nodes, states, branches;
+            public Vector2 steering, input;
+            public bool blocking;
+            public string press;
+            public Body player, demon, afterPlayer, afterDemon;
+        }
+
+        [Serializable]
+        internal struct Body
+        {
+            public Vector3 pos, velocity;
+            public float frame;
+            public int hp, max;
+            public string phase, action;
+            public Body(DuelFighter f)
+            {
+                pos = f.transform.position;
+                velocity = f.ActualVelocity;
+                hp = f.Health;
+                max = f.MaxHealth;
+                phase = f.Phase.ToString();
+                action = f.CurrentAction?.name;
+                frame = f.ActionFrame;
+            }
+        }
+
+        [Serializable]
+        private sealed class LocalTrace
+        {
+            public int version = 1, dropped;
+            public Snapshot record;
+            public Decision[] frames;
+        }
+
+        private readonly Queue<Decision> decisions = new();
+        private int lostDecisions;
+        private float traceSeconds;
+        internal void Trace(Decision frame, DuelFighter player, DuelFighter demon, bool consumed, float delta)
+        {
+            frame.consumed = consumed;
+            frame.afterPlayer = new Body(player);
+            frame.afterDemon = new Body(demon);
+            frame.time = traceSeconds += delta;
+            Append(decisions, frame, 6000, ref lostDecisions);
+        }
+
+        private string TraceJson(Snapshot record)
+        {
+            record.fixedStepSeconds = Time.fixedDeltaTime;
+            return JsonUtility.ToJson(new LocalTrace
+                { record = record, dropped = lostDecisions, frames = decisions.ToArray() });
+        }
+
         private const int InputLimit = 16384;
         private const int ExchangeLimit = 2048;
 
@@ -91,6 +159,7 @@ namespace DemonsWithin
         {
             public int startStep, endStep, responseStep;
             public float startMetres, responseFrame;
+            public float windupSeconds, radialMetres;
             public string opener, clip, distance, status, response, result;
             public string startPlayerPhase;
             public string baselineAttack, chosenAttack, tactic;
@@ -100,6 +169,11 @@ namespace DemonsWithin
             public string planTactic;
             public float earlyParryProbability, earlyParryEvidence, retreatProbability, retreatEvidence;
             public DuelResponsePrediction prediction;
+            public int[] sharedRetreatSteps;
+            public bool inactiveReset;
+            public int tellIndex;
+            public string sequenceForecast;
+            public int[] sequenceEvidence;
         }
 
         [Serializable]
@@ -150,6 +224,9 @@ namespace DemonsWithin
         {
             rulesVersion = roundRulesVersion;
             matchId = Guid.NewGuid().ToString("N");
+            decisions.Clear();
+            lostDecisions = 0;
+            traceSeconds = 0f;
             input.Clear();
             strikes.Clear();
             opportunities.Clear();
@@ -187,6 +264,7 @@ namespace DemonsWithin
             {
                 startStep = sample.StartStep, endStep = sample.EndStep, responseStep = sample.ResponseStep,
                 startMetres = sample.StartMetres, responseFrame = sample.ResponseFrame,
+                windupSeconds = sample.WindupSeconds, radialMetres = sample.RadialMetres,
                 opener = sample.Opener.ToString(), clip = sample.Clip, distance = sample.Distance.ToString(),
                 status = sample.Status.ToString(), response = sample.Response.ToString(), result = sample.Result.ToString(),
                 startPlayerPhase = sample.StartPlayerPhase.ToString(),
@@ -194,6 +272,10 @@ namespace DemonsWithin
                 baselineClip = choice.BaselineClip, chosenClip = choice.ChosenClip,
                 tactic = choice.Tactic.ToString(), earlyParryProbability = choice.EarlyParry.Probability,
                 prediction = sample.Prediction,
+                sharedRetreatSteps = sample.SharedRetreatSteps,
+                inactiveReset = sample.InactiveReset,
+                tellIndex = sample.TellIndex, sequenceForecast = sample.SequenceForecast,
+                sequenceEvidence = sample.SequenceEvidence,
                 adaptiveAtStart = choice.Adaptive, baselineProbe = choice.BaselineProbe,
                 planId = choice.PlanId, planTactic = choice.PlanTactic,
                 earlyParryEvidence = choice.EarlyParry.Evidence,
@@ -201,13 +283,33 @@ namespace DemonsWithin
             };
         }
 
+#if UNITY_EDITOR
+        internal string CaptureTraceExperiment(int step, int eligible, DuelOpportunity pending, bool adaptive = true)
+        {
+            var data = Capture(step, adaptive, eligible, pending, false, null);
+            data.validationRun = true;
+            return TraceJson(data);
+        }
+
+        internal string CaptureExperiment(int step, bool adaptive, int eligible, LlmTacticsEvent[] audit = null)
+        {
+            var data = Capture(step, adaptive, eligible, null, audit != null, audit);
+            data.validationRun = true;
+            data.fixedStepSeconds = Time.fixedDeltaTime;
+            return JsonUtility.ToJson(data, true);
+        }
+#endif
+
         public string Export(int step, bool adaptive, int eligible, DuelOpportunity pending,
             bool llmMode = false, LlmTacticsEvent[] llm = null)
         {
             string directory = Path.Combine(Application.persistentDataPath, "Duels");
             Directory.CreateDirectory(directory);
             string path = Path.Combine(directory, $"{DateTime.UtcNow:yyyyMMdd_HHmmss_fff}_{matchId}.json");
-            File.WriteAllText(path, JsonUtility.ToJson(Capture(step, adaptive, eligible, pending, llmMode, llm), true));
+            var record = Capture(step, adaptive, eligible, pending, llmMode, llm);
+            File.WriteAllText(path, JsonUtility.ToJson(record, true));
+            if (decisions.Count > 0)
+                File.WriteAllText(Path.ChangeExtension(path, ".trace"), TraceJson(record));
             return path;
         }
 

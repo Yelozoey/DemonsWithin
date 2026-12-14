@@ -139,7 +139,11 @@ function renderResponses(match) {
     row.insertCell().textContent = Number.isFinite(exchange.metres) ?
       `${ranges[exchange.range] ?? ""} · ${exchange.metres.toFixed(2)} m` : ranges[exchange.range] ?? "—";
     const forecast = row.insertCell();
-    if (p.state === "ready") {
+    if (p.basis === "rangeWindup") {
+      const kind = p.state === "ready" ? "后撤预测" : "后撤线索（未计分）";
+      forecast.textContent = kind + " · 同距证据步 " + p.evidence.join("、");
+      if (p.state === "ready") forecast.className = p.response === exchange.actual ? "win" : "loss";
+    } else if (p.state === "ready") {
       forecast.textContent = `${responses[p.response] ?? p.response} · ${Math.round(p.probability * 100)}% · ${p.samples} 次`;
       forecast.className = p.response === exchange.actual ? "win" : "loss";
     } else {

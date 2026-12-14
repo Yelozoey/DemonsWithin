@@ -1,0 +1,81 @@
+<!DOCTYPE html>
+<html lang="zh-CN"><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1">
+<title>心魔 · 交替反应复盘</title>
+<style>
+:root{color-scheme:dark;--gold:#efbf85;--mint:#89d9c5;--muted:#aebfbe}
+*{box-sizing:border-box}body{margin:auto;max-width:1080px;padding:32px;background:#11181b;color:#f0eee5;font:15px/1.65 system-ui,"Microsoft YaHei";font-variant-numeric:tabular-nums}
+main{border-top:3px solid var(--gold)}h1,h2{font-family:SimSun,serif}h1{font-size:30px;margin-bottom:4px}h2{font-size:20px;margin-bottom:6px}
+p,small{color:var(--muted)}b{color:var(--gold)}
+button,select{padding:8px 12px;background:#1c272c;color:inherit;font:inherit;border:1px solid #3c4c50;border-radius:6px;cursor:pointer}
+button:hover,button[aria-pressed=true]{background:#3b3127;border-color:var(--gold)}
+nav{display:flex;gap:8px;flex-wrap:wrap;margin:12px 0}button span{display:block;font-size:13px}
+#stats{display:grid;grid-template-columns:repeat(4,1fr);gap:10px;margin:18px 0}
+section,aside{background:#1c272c;border-radius:6px;padding:14px}
+strong{display:block;color:var(--mint);font-size:24px}.hit{color:var(--mint)}.miss{color:#ffa99b}
+aside{border-left:3px solid var(--gold)}aside button{font-size:14px;padding:4px 8px}#proof{margin:7px 0}
+hr{border:0;border-top:1px solid #394344;margin-top:24px}
+@media(max-width:620px){body{padding:16px}#stats{grid-template-columns:1fr 1fr}h1{font-size:25px}}
+</style>
+<main><h1>心魔　·　交替反应复盘</h1>
+<p id="intro"></p>
+<label>对战模式　<select id="mode"></select></label>
+<nav id="patterns" aria-label="玩家反应脚本"></nav>
+<div id="stats"></div>
+<p id="summary"></p><hr>
+<h2>沿起手步回查证据</h2>
+<label>脚本编号　<select id="round"></select></label>
+<button id="mistake">定位下一次误判</button>
+<p>下方显示有效交手的起手步和实际反应。绿色表示预测正确，红色表示误判，灰色表示未预测。</p>
+<nav id="timeline" aria-label="有效交手"></nav>
+<aside aria-live="polite"><b id="decision"></b><div id="result"></div><nav id="proof"></nav><small id="explain"></small></aside>
+<p>按所有可见起手编号，跳过无法应对的交手标签。起手序号的间隔可能大于一。原有预测与交替预测并行记录，交替预测没有控制出招。</p></main>
+<script>
+const data=/*DATA*/null;
+const $=id=>document.getElementById(id);
+const words={fixed:'固定',adaptive:'自适应',alternating:'后撤先行',reverse:'格挡先行',random:'随机反应',flip:'中途反转',Guard:'格挡',Retreat:'后撤',Wait:'等待',Strafe:'横移',Approach:'接近'};
+const label=s=>words[s]||s||'未预测';
+function el(parent,tag,text){const e=document.createElement(tag);e.textContent=text;parent.append(e);return e}
+const groups=Object.keys(data.totals),modes=[...new Set(groups.map(k=>k.split('-')[0]))].sort().reverse();
+$('intro').textContent=(data.verifiedRuntime?'Unity 记录与离线回算已核对':'仅离线回算')+'　 /　'+Object.keys(data.rounds).length+' 段脚本　 /　'+Object.values(data.totals).reduce((a,v)=>a+v.eligible,0)+' 次有效交手';
+for(const m of modes)el($('mode'),'option',label(m)).value=m;
+let pattern='alternating',current=[],active=-1;
+function change(){
+ const names=groups.filter(k=>k.startsWith($('mode').value+'-')).map(k=>k.split('-').slice(1).join('-'));
+ if(!names.includes(pattern))pattern=names[0];
+ $('patterns').replaceChildren();
+ for(const n of names){const b=el($('patterns'),'button',label(n));b.setAttribute('aria-pressed',String(n===pattern));b.onclick=()=>{pattern=n;change()}}
+ const g=$('mode').value+'-'+pattern,c=data.totals[g],stats=$('stats');stats.replaceChildren();
+ for(const [name,value] of [['有效交手',c.eligible],['交替预测次数',c.calls],['其中预测正确',c.correct],['其中预测错误',c.wrong]]){
+  const cell=el(stats,'section','');el(cell,'small',name);el(cell,'strong',value)
+ }
+ $('summary').textContent='真实后撤 '+c.retreats+' 次。原规则命中 '+c.oldHits+' 次，交替预测命中 '+c.hits+' 次，后撤误报 '+c.false+' 次。未预测的交手不计入预测正确数。';
+ const keys=Object.keys(data.rounds).filter(k=>k.startsWith(g+'-'));$('round').replaceChildren();
+ for(const key of keys)el($('round'),'option',key.split('-').pop()).value=key;
+ $('round').value=keys.find(k=>data.rounds[k].some(x=>x.forecast))||keys[0];
+ draw()
+}
+function draw(){
+ current=data.rounds[$('round').value];const bar=$('timeline');bar.replaceChildren();
+ current.forEach((r,i)=>{const b=el(bar,'button',r.step);el(b,'span',label(r.actual));b.onclick=()=>show(i);if(r.forecast)b.className=r.actual===r.forecast?'hit':'miss'});
+ show(Math.max(0,current.findIndex(r=>r.forecast)))
+}
+function show(i){
+ active=i;const r=current[i];[...$('timeline').children].forEach((b,j)=>b.setAttribute('aria-pressed',String(i===j)));
+ $('proof').replaceChildren();
+ $('decision').textContent=r?'第 '+r.step+' 步　 /　第 '+r.tell+' 次起手　 /　起手窗口 '+Math.round(r.window*1000)+' 毫秒':'无有效交手';
+ $('result').textContent=r?'原规则 '+label(r.old)+'　·　交替预测 '+label(r.forecast)+'　·　实际 '+label(r.actual):'';
+ if(r)for(const step of r.evidence){
+  const j=current.findIndex(e=>e.step===step);
+  el($('proof'),'button','起手 '+current[j].tell+' · '+step+' 步 · '+label(current[j].actual)).onclick=()=>show(j)
+ }
+ $('explain').textContent=r&&r.evidence.length?'点击任一证据返回对应交手。这里只使用起手前已结束的交手。':'该步未满足交替预测条件。'
+}
+$('mistake').onclick=()=>{
+ const group=$('mode').value+'-'+pattern+'-';
+ const list=Object.entries(data.rounds).filter(([k])=>k.startsWith(group)).flatMap(([k,rows])=>rows.flatMap((r,i)=>r.forecast&&r.forecast!==r.actual?[[k,i]]:[]));
+ if(!list.length){$('explain').textContent='本组没有误判。';return}
+ const [key,index]=list[(list.findIndex(([k,i])=>k===$('round').value&&i===active)+1)%list.length];
+ $('round').value=key;draw();show(index)
+};
+$('mode').onchange=change;$('round').onchange=draw;change()
+</script></html>

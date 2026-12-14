@@ -1,0 +1,358 @@
+<!DOCTYPE html>
+<html lang="zh-CN"><meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>心魔 · 对局研究室</title>
+<style>
+*{box-sizing:border-box}body{margin:0;background:#f1f3f6;font:14px/1.55 "Microsoft YaHei UI",sans-serif;color:#193247;font-variant-numeric:tabular-nums}
+main{max-width:1230px;margin:auto;padding:24px 3vw 36px}header,nav,.row,.tools{display:flex;gap:10px;align-items:center;flex-wrap:wrap}header,.row{justify-content:space-between}
+h1,h2,h3,p{margin:0}h1{font-size:24px}h1 span,.green{color:#09786e}h2{font-size:17px}h3{font-size:15px}
+button,select,input{font:inherit;padding:7px 12px;border:1px solid #c8d3de;color:inherit;background:white;border-radius:7px;max-width:100%;cursor:pointer}
+button:hover{border-color:#009886}button:disabled{opacity:.58;cursor:default}nav{gap:3px;border-radius:9px;background:#e1e7ec;padding:4px}
+nav button{border:none;background:none}nav button.on,.primary{background:#146f69;color:white}input[type=range]{padding:0;accent-color:#208a7e;min-width:80px}
+article,.hero,.note,details{background:white;border:1px solid #dbe3e9;border-radius:12px;padding:18px;min-width:0;margin-top:14px;overflow-wrap:anywhere}
+.note{background:#e1f3ef;color:#195a56;border-color:#bfe2d9;padding:11px 15px}.warn{background:#fff2dc;color:#8c4b1b;border-color:#efd4ad}
+.sub,small,footer{font-size:13px;color:#63778c}.sub{margin-top:8px}footer{margin-top:18px}article .row+div{margin-top:9px}
+.hero{background:#142b43;color:white;border:0}.hero small{color:#bed0dc}.hero input[type=range]{display:block;width:100%;margin:3px 0 15px;accent-color:#78dfcc}
+.hero button,.hero input[type=number],.hero select{color:#edf4ff;background:#213d59;border-color:#41617a}.hero .primary{background:#15776b}
+.hero h2{font-size:21px;color:#89e4d4}#seekN{width:84px}canvas{display:block;width:100%;height:68px;cursor:pointer}
+.grid,.stats{display:grid;gap:12px;grid-template-columns:1fr 1fr}.stats{grid-template-columns:repeat(4,1fr);margin-top:14px}
+.stats button,.stat{background:white;border:1px solid #dbe3e9;border-radius:10px;padding:12px 15px;text-align:left;color:#476175}
+.stats button:hover{border-color:#16786e}.stats button.sel{border-color:#16786e;box-shadow:inset 0 0 0 1px #16786e}
+.stats b{display:block;color:#166d67;font-size:22px}.stat b{font-size:21px}.tag{background:#dcf3ed;color:#0d695d;border-radius:5px;padding:3px 9px;font-size:12px}
+#sideB .tag{background:#ffeedb;color:#8f4b1b}
+.line{display:flex;justify-content:space-between;gap:10px;align-items:center;padding:8px;border-bottom:1px solid #edf1f4}
+.line b{text-align:right;font-weight:500}.line span{color:#64778b;flex-shrink:0}.diff{background:#fff2de}.line:last-child{border-bottom:none}
+summary{cursor:pointer}pre{white-space:pre-wrap;max-height:400px;overflow:auto;font:13px/1.5 Consolas,monospace}
+table{border-collapse:collapse;width:100%;font-size:14px;text-align:right}td,th{padding:8px;border-bottom:1px solid #e3e9ed}th{font-weight:500;color:#63768a}td:first-child,th:first-child{text-align:left}
+.scroller{overflow:auto;max-height:440px}theAD th{background:white;position:sticky;top:0}td button{padding:3px 8px}
+[hidden]{display:none!important}
+@media(max-width:750px){main{padding:14px}header{gap:14px}nav{width:100%}nav button{flex:1;padding:7px 2px}.grid{display:block}.stats{grid-template-columns:1fr 1fr;gap:7px}.stats button,.stat{padding:9px 10px}article,.hero,details{padding:12px}button,select{padding:6px 9px}.line{padding:6px}.hero h2{font-size:17px}.row{gap:8px}table{font-size:13px}}
+.heat{width:100%;border:0;min-width:68px;font-size:16px;font-weight:bold}.heat span{display:block;font-weight:400;font-size:12px}.heat:hover,button[aria-pressed=true]{outline:2px solid #e49a48}#samples{min-width:580px}#matrix{min-width:440px}#matrix td{padding:4px}#excluded{margin-top:10px}
+.knob{display:grid;grid-template-columns:100px 1fr 54px;align-items:center;gap:8px;margin:17px 0}.knob b{text-align:right}.knob input{width:100%}
+#scoreGrid{min-width:420px;margin:12px 0}#scoreGrid td,#scoreGrid th{padding:5px 3px;text-align:center}.point{width:100%;padding:9px 3px}
+#breakdown,#resultTable{min-width:640px}#page2 th{background:#f0f4f7}
+</style>
+<main><header><h1><span>心魔</span>　对局研究室</h1>
+<nav><button id="view0" class="on">双局对比</button><button id="view1">应对热图</button><button id="view2">阈值实验</button></nav></header>
+<section id="page0">
+<p class="sub">同一组玩家输入，两套心魔策略。点下方卡片直达首次差异，可逐步核对触发条件和出招结果。</p>
+<article><div class="row"><div class="tools"><select id="cases" aria-label="对照样本"></select><span class="tag" id="verified"></span></div><div class="tools"><button id="choose">导入两份 .trace</button><input hidden type="file" id="files" multiple accept=".trace,.json"></div></div></article>
+<p id="reject" class="note warn" hidden role="alert"></p>
+<div class="stats" id="first"></div>
+<div class="hero">
+<div class="row"><h2 id="title"></h2><div class="tools"><small id="seconds"></small><input type="number" id="seekN" min="1" aria-label="战斗步"><small id="end"></small></div></div>
+<canvas id="rail" aria-label="逐步差异轨迹"></canvas><input type="range" min="1" id="scrub" aria-label="双局同步时间轴">
+<div class="row"><div class="tools"><button id="prev">−1</button><button class="primary" id="play">播放</button><button id="next">+1</button><select id="rate" aria-label="播放速度"><option value=".25">0.25×</option><option value=".5" selected>0.5×</option><option value="1">1×</option></select></div><small>从上至下　决策条件　/　意图　/　实际动作　/　生命值</small></div>
+</div>
+<p class="note" id="common"></p>
+<div class="grid"><article id="sideA"></article><article id="sideB"></article></div>
+<details id="details"><summary>查看本步的原始差异字段</summary><pre id="fields"></pre></details>
+<footer>按有效战斗步同步，略过命中停顿。黄色行表示有差异。两局只对照共同长度，末尾较长的一方不做补齐。首次差异是记录里最早可见的不同，不能据此认定因果。</footer>
+</section>
+<section id="page1" hidden>
+<p class="sub">按心魔出招时的距离与动作查看玩家反应。每格显示所选反应次数 / 有效交手数，点格子查原局。</p>
+<article><div class="tools">
+<select id="batch" aria-label="数据批次"></select>
+<select id="mode" aria-label="心魔策略"><option value="">全部策略</option><option value="fixed">固定策略</option><option value="adaptive">自适应策略</option></select>
+<select id="profile" aria-label="反应脚本"></select><select id="response" aria-label="玩家反应"></select>
+</div></article>
+<div id="counts" class="stats"></div>
+<article><div class="row"><h2>玩家应对分布</h2><small>颜色越深，占比越高　·　空格表示没有有效样本</small></div><div class="scroller"><table id="matrix"></table></div>
+<div class="row"><div id="excluded" class="tools"></div><button id="resetCell">查看全部有效交手</button></div></article>
+<article><div class="row"><h2 id="sampleHead"></h2><div class="tools"><button id="pageBack">上一页</button><small id="pageCount"></small><button id="pageNext">下一页</button></div></div>
+<div class="scroller"><table><thead><tr><th>原局与起手步</th><th>距离</th><th>心魔起手</th><th>反应</th><th>结算</th></tr></thead><tbody id="samples"></tbody></table></div>
+<p class="note" id="sourceNote"></p></article>
+<footer>数据来自 Unity 脚本对战。忙碌、范围外、无窗口和中断的交手单列，不进入反应比例。每次交手等权，同一局内多次反应可能相关。不同起手的时长和距离构成有差异，比例不能用来推断改招的效果。</footer>
+</section>
+<section id="page2" hidden>
+<p class="sub">调整跨招式后撤预测的证据门槛。只有同一距离、玩家可行动、前摇足够长的交手才会尝试迁移历史。原有的同招式预测保持不变。</p>
+<div class="grid">
+<article>
+<h2>01　参数筛选　<span class="tag">96 局 · 仅筛选集</span></h2>
+<p class="sub">拖动滑块查看 18 组离线回算结果。下方独立复测始终使用预先选定的配置。</p>
+<div class="knob"><label for="proof">最少后撤证据</label><input type="range" min="1" max="3" step="1" id="proof" value="1"><b id="need"></b></div>
+<div class="knob"><label for="memory">记忆时长</label><input type="range" min="4" max="24" step="4" id="memory" value="24"><b id="secs"></b></div>
+<div class="tools"><button id="original">使用原参数</button><button id="best" class="primary">查看筛选结果</button></div>
+<div class="stats" id="trainingStats"></div>
+</article>
+<article>
+<h2>02　筛选集 F1 得分</h2>
+<p class="sub">F1 综合衡量预测的准确程度和找到真实后撤的能力。分数越高越好。点格子查看对应的命中和误报。</p>
+<div class="scroller"><table id="scoreGrid"></table></div>
+<p class="sub">按整局和开局编号切分。按筛选集 F1 最高选择，同分时依次优先误报少、证据多、记忆短。</p>
+</article></div>
+<article>
+<div class="row"><h2>03　固定参数后的独立复测</h2><select id="held" aria-label="复测批次"></select></div>
+<p id="locked" class="sub"></p>
+<div class="scroller"><table id="resultTable"></table></div>
+<p class="note warn" id="trade"></p>
+<h3 style="margin:16px 0 6px">按反应脚本看差异</h3>
+<div class="scroller"><table id="breakdown"></table></div>
+</article>
+<footer>精确率是预测后撤中实际后撤的比例。召回率是所有真实后撤中预测到的比例。没有明确预测时，实际发生的后撤仍计入漏报。每一局独立清空记忆，按交手结算顺序回算。固定对局中的预测变化不能说明换招后的伤害或胜率。</footer>
+</section>
+</main><script>
+'use strict'
+const data=/*LAB*/null,$=id=>document.getElementById(id),put=(id,v)=>$(id).textContent=v
+function node(p,tag,v='',c=''){let e=document.createElement(tag);e.className=c;e.textContent=v;p.append(e);return e}
+const labels={retreat:'持续后撤',flip:'中途反转',alternating:'后撤先行',reverse:'格挡先行',random:'随机切换',switch:'后撤转格挡',stop:'停止后撤',Fixed:'固定策略',Adaptive:'自适应策略',None:'无',Quick:'快攻',FastStrike:'快速攻击',Thrust:'突刺',Delayed:'延迟攻击',DelayedStrike:'延迟攻击',BlinkStrike:'闪现攻击',GroundChain:'地面连段',AirChain:'空中连段',Chase:'追击',Slide:'滑步',Guard:'格挡',Retreat:'后撤',Wait:'等待',Approach:'接近',Circle:'绕行',Avoid:'回避',Dodge:'闪避',Strike:'出招',FinishCommitted:'完成当前动作',ReadThreat:'判断威胁',RecoverSpacing:'调整间距',Ready:'就绪',Windup:'前摇',Stagger:'硬直',Recovery:'收招',Baseline:'基础规则',BlinkAgainstRetreat:'后撤触发闪现',ThrustAgainstRetreat:'后撤触发突刺',DelayAgainstEarlyParry:'针对提前弹反',Near:'近距',Mid:'中距',Far:'远距',Eligible:'有效',BusyAtTell:'起手时忙碌',OutsideReach:'范围外',NoReactionWindow:'无反应窗口',Interrupted:'被打断',Miss:'落空',Hit:'命中',Guarded:'格挡成功'}
+const cn=x=>Object.hasOwn(labels,x)?labels[x]:x||'—',num=x=>Number(x).toFixed(2)
+let tab=0
+function view(i){stop();tab=i;for(let j=0;j<3;j++){if($('page'+j))$('page'+j).hidden=j!==i;$('view'+j).classList.toggle('on',i===j)}if(!i)rail()}
+for(let i=0;i<3;i++)$('view'+i).onclick=()=>view(i)
+const cards=['决策条件','行动意图','实际动作','生命变化']
+const equal=(x,y)=>JSON.stringify(x)===JSON.stringify(y)
+Object.assign(labels,{currentGuard:'当前格挡',recentGuard:'近期格挡'})
+function groups(f){
+ return [[f.baseline,f.candidate,f.tactic,f.guardAdjustment||'',f.nodes,f.states,f.active,f.ready,f.threat,f.canReact,f.inRange,f.wait,f.footwork,f.pressure,f.retreatN,f.retreatP,f.parryN,f.parryP],
+ [f.move,f.action,f.steering,f.gait,f.branch,f.intentPlan],
+ [f.started,f.consumed,f.afterDemon.action,f.afterDemon.phase,f.afterDemon.frame,f.afterDemon.pos],
+ [f.afterPlayer.hp,f.afterDemon.hp]]
+}
+function pair(a,b){
+ for(const x of [a,b]){
+  if(x.version!==1||!x.frames?.length||x.dropped||x.frames.length!==x.record?.step||x.frames.some((f,i)=>f.step!==i+1||!f.player?.pos||!f.demon?.pos||!f.afterDemon||!f.afterPlayer||!f.input||!Array.isArray(f.nodes)||!Array.isArray(f.states)))throw Error('需要从第 1 步开始的两份完整 .trace 文件')
+ }
+ if(a.record.rulesVersion!==b.record.rulesVersion||a.record.fixedStepSeconds!==b.record.fixedStepSeconds||!(a.record.fixedStepSeconds>0))throw Error('规则版本或战斗步长不同，无法同步')
+ const A=a.frames,B=b.frames,count=Math.min(A.length,B.length)
+ if(!equal([A[0].player,A[0].demon],[B[0].player,B[0].demon]))throw Error('初始角色状态不同，无法同步')
+ const diffs=cards.map(()=>[])
+ for(let i=0;i<count;i++){
+  const x=A[i],y=B[i]
+  if(Math.abs(x.time-y.time)>.0001||!equal([x.input,x.press,x.blocking],[y.input,y.press,y.blocking]))throw Error('第 '+(i+1)+' 步时间或玩家输入不同，已拒绝错位比较')
+  const gx=groups(x),gy=groups(y)
+  gx.forEach((row,k)=>{if(!equal(row,gy[k]))diffs[k].push(i+1)})
+ }
+ return {A,B,count,diffs,first:diffs.map(x=>x[0]||0)}
+}
+let current,n=1,playing=false,raf
+function stop(){cancelAnimationFrame(raf);playing=false;put('play','播放')}
+function rail(){
+ if(!current||tab!==0)return
+ const c=$('rail'),w=c.clientWidth,h=c.clientHeight,p=devicePixelRatio||1
+ c.width=w*p;c.height=h*p;const g=c.getContext('2d');g.scale(p,p)
+ const x=i=>5+(w-10)*(i-1)/Math.max(current.count-1,1)
+ current.diffs.forEach((v,k)=>{
+  g.fillStyle='#294664';g.fillRect(5,k*15+7,w-10,9)
+  g.fillStyle=['#72d6c6','#7eb9fb','#f6b770','#e39798'][k]
+  for(const t of v)g.fillRect(x(t),k*15+7,Math.max(1,w/current.count),9)
+ })
+ g.fillStyle='white';g.fillRect(x(n)-1,1,2,h)
+}
+function rows(f){
+ return [['节点',cn(f.nodes[f.active])],['基础 → 候选',cn(f.baseline)+' → '+cn(f.candidate)],['选择依据',cn(f.guardAdjustment||f.tactic)],['意图 / 输入',cn(f.move)+' / '+cn(f.action)],['实际动作',f.afterDemon.action||cn(f.afterDemon.phase)],['动作阶段',cn(f.afterDemon.phase)+' · '+num(f.afterDemon.frame)+' 帧'],['开步距离',num(f.distance)+' 米'],['冷却 / 后撤压力',num(f.wait)+' / '+num(f.pressure)+' 秒'],['玩家 / 心魔生命',f.afterPlayer.hp+' / '+f.afterDemon.hp]]
+}
+function seek(t,pause=true){
+ if(pause)stop()
+ n=Math.min(current.count,Math.max(1,Math.round(+t||1)))
+ $('scrub').value=$('seekN').value=n
+ $('prev').disabled=n===1;$('next').disabled=n===current.count
+ const a=current.A[n-1],b=current.B[n-1]
+ put('seconds',num(a.time)+' 秒')
+ const delta=groups(a).map((g,k)=>equal(g,groups(b)[k])?'':cards[k]).filter(Boolean)
+ put('title',delta.length?'本步不同　·　'+delta.join(' / '):'本步四项一致')
+ put('common','共同输入　移动 ('+num(a.input.x)+', '+num(a.input.y)+')　·　'+(a.blocking?'格挡':'未格挡')+'　·　动作键 '+cn(a.press))
+ for(const [id,f,other,label] of [['sideA',a,b,'A'],['sideB',b,a,'B']]){
+  const box=$(id);box.replaceChildren()
+  const head=node(box,'div','','row')
+  node(head,'h2',label+'　'+cn(f.mode));node(head,'span',cn(f.move),'tag')
+  const compared=rows(other)
+  rows(f).forEach(([name,v],k)=>{
+   const d=node(box,'div','','line'+(compared[k][1]===v?'':' diff'))
+   node(d,'span',name);node(d,'b',v)
+  })
+ }
+ put('fields',JSON.stringify(Object.fromEntries(Object.keys(a).filter(k=>!equal(a[k],b[k])).map(k=>[k,[a[k],b[k]]])),null,2))
+ Array.from($('first').children).forEach((e,k)=>e.classList.toggle('sel',current.first[k]===n))
+ rail()
+}
+function selectCase(index){
+ stop();const item=data.pairs[index]
+ current=pair(item.a,item.b)
+ $('cases').value=index
+ const {A,B,count,first}=current
+ put('verified',(item.local?'输入与初态已核对':'固定策略重跑一致')+' · '+count+' 步'+(A.length===B.length?'':'（全长 '+A.length+' / '+B.length+'）'))
+ for(const id of ['scrub','seekN'])$(id).max=count
+ put('end','/ '+count+' 步')
+ $('first').replaceChildren()
+ first.forEach((t,k)=>{const b=node($('first'),'button','首次差异 · '+cards[k]);node(b,'b',t?'第 '+t+' 步':'全部一致');b.disabled=!t;b.onclick=()=>seek(t)})
+ $('reject').hidden=true
+ seek(first[1]||first.find(Boolean)||1)
+}
+data.pairs.forEach(({key},i)=>{const [name,v]=key.split('-');$('cases').add(new Option(cn(name)+' · '+v,i))})
+$('cases').onchange=e=>selectCase(+e.target.value)
+$('choose').onclick=()=>$('files').click()
+$('files').onchange=async e=>{
+ stop()
+ try{
+  const files=[...e.target.files]
+  if(files.length!==2||files.some(x=>x.size>64000000))throw Error('请选择两份小于 64 MB 的 .trace')
+  const [a,b]=await Promise.all(files.map(async file=>JSON.parse((await file.text()).replace(/^\uFEFF/,''))))
+  pair(a,b)
+  const i=data.pairs.length
+  data.pairs.push({a,b,local:true});$('cases').add(new Option(files.map(f=>f.name).join(' / '),i));selectCase(i)
+ }catch(err){put('reject',err.message+'。下方保留上次有效对照。');$('reject').hidden=false}
+ e.target.value=''
+}
+$('scrub').oninput=e=>seek(e.target.value)
+$('seekN').onchange=e=>seek(e.target.value)
+$('rail').onclick=e=>seek(1+(e.offsetX-5)*(current.count-1)/(e.target.clientWidth-10))
+$('prev').onclick=()=>seek(n-1);$('next').onclick=()=>seek(n+1)
+$('play').onclick=()=>{
+ if(playing)return stop()
+ if(n===current.count)seek(1)
+ playing=true;put('play','暂停');let last=performance.now(),carry=0
+ function frame(t){carry+=Math.min(t-last,200)*+$('rate').value/(1000*data.pairs[$('cases').value].a.record.fixedStepSeconds);last=t
+  const inc=Math.floor(carry);carry-=inc
+  if(inc)seek(n+inc,false)
+  if(n===current.count)return stop()
+  raf=requestAnimationFrame(frame)
+ }
+ raf=requestAnimationFrame(frame)
+}
+window.addEventListener('resize',rail)
+selectCase(0)
+const batchNames={sweep:'参数筛选',audit:'历史复测',sequences:'交替与变招',unseen:'新增复测', 'guard-check':'格挡后调整门槛'}
+Object.assign(labels,{QuickFollowup:'快攻后续',EarlyParry:'提前弹反',Parry:'弹反',Mikiri:'识破',Strafe:'横移',Attack:'攻击'})
+const allRounds=data.rounds||[],makeStat=(box,label,value)=>{const card=node(box,'div',label,'stat');node(card,'b',value)}
+const fraction=(v,total)=>total?(100*v/total).toFixed(1)+'%':'—'
+let filtered=[],sampleRows=[],page=0,selectedCell
+function showSample({round:r,event:e}){
+ const valid=e.status==='Eligible'
+ put('sourceNote',r.group+'/'+r.name+'.json　·　局号 '+r.match+'　/　第 '+e.startStep+' 步 '+cn(e.opener)+'（'+e.clip+'），起手距离 '+num(e.startMetres)+' 米，前摇 '+num(e.windupSeconds)+' 秒。'+(valid?(e.responseStep>=0?'第 '+e.responseStep+' 步'+cn(e.response):'未检测到反应'):'排除原因　'+cn(e.status))+'。第 '+e.endStep+' 步结算为'+cn(e.result)+'。')
+}
+function samplePage(){
+ const limit=7,max=Math.max(1,Math.ceil(sampleRows.length/limit))
+ $('samples').replaceChildren()
+ put('pageCount',(page+1)+' / '+max);$('pageBack').disabled=!page;$('pageNext').disabled=page+1===max
+ for(const item of sampleRows.slice(page*limit,(page+1)*limit)){
+  const e=item.event,r=item.round,row=node($('samples'),'tr')
+  const btn=node(node(row,'td'),'button',(r.mode==='fixed'?'固定':'自适应')+' · '+cn(r.policy)+' '+r.variant+'　#'+e.startStep)
+  btn.onclick=()=>showSample(item)
+  for(const v of [num(e.startMetres)+' m',cn(e.opener),cn(e.status==='Eligible'?e.response:e.status),cn(e.result)])node(row,'td',v)
+ }
+ if(sampleRows.length)showSample(sampleRows[page*limit]);else put('sourceNote','没有符合条件的交手。')
+}
+function selectSamples(rows,title,button){
+ selectedCell?.removeAttribute('aria-pressed')
+ selectedCell=button
+ button?.setAttribute('aria-pressed','true')
+ sampleRows=rows;page=0;put('sampleHead',title+' · '+rows.length+' 次');samplePage()
+}
+function renderHeat(){
+ const rounds=allRounds.filter(r=>r.group===$('batch').value&&(!$('mode').value||r.mode===$('mode').value)&&(!$('profile').value||r.policy===$('profile').value))
+ const rows=rounds.flatMap(round=>round.events.map(event=>({round,event}))),target=$('response').value,yes=x=>x.event.response===target
+ filtered=rows.filter(x=>x.event.status==='Eligible')
+ const hit=filtered.filter(yes)
+ $('counts').replaceChildren()
+ for(const [k,v] of [['脚本对局',rounds.length],['有效 / 全部交手',filtered.length+' / '+rows.length],[cn(target)+'次数',hit.length],['有效交手中占比',fraction(hit.length,filtered.length)]])makeStat($('counts'),k,v)
+ const matrix=$('matrix');matrix.replaceChildren()
+ const head=node(node(matrix,'thead'),'tr')
+ const ranges=['Near','Mid','Far'];for(const name of ['起手',...ranges.map(cn),'全部'])node(head,'th',name)
+ const body=node(matrix,'tbody')
+ for(const op of [...new Set(rows.map(x=>x.event.opener).sort()),'']){
+  const tr=node(body,'tr'),title=cn(op||'全部')
+  node(tr,'td',title)
+  for(const band of [...ranges,'']){
+   const arr=filtered.filter(({event:e})=>(!op||op===e.opener)&&(!band||band===e.distance))
+   const td=node(tr,'td'),count=arr.filter(yes).length
+   if(!arr.length){td.textContent='—';continue}
+   const button=node(td,'button',fraction(count,arr.length),'heat')
+   node(button,'span',count+' / '+arr.length)
+   const t=count/arr.length
+   button.style.background='hsl(173 48% '+(96-t*66)+'%)'
+   button.style.color=t>.60?'white':'#123448'
+   button.onclick=()=>selectSamples([...arr].sort((a,b)=>yes(b)-yes(a)),title+' · '+(band?cn(band):'全部距离'),button)
+   button.setAttribute('aria-label',title+' '+cn(band||'全部')+' '+count+'/'+arr.length)
+  }
+ }
+ const box=$('excluded');box.replaceChildren();node(box,'small','已排除 '+(rows.length-filtered.length)+' 次')
+ for(const status of new Set(rows.map(x=>x.event.status))){
+  if(status==='Eligible')continue
+  const subset=rows.filter(x=>x.event.status===status)
+  const btn=node(box,'button',cn(status)+' '+subset.length)
+  btn.onclick=()=>selectSamples(subset,cn(status),btn)
+ }
+ selectSamples(filtered,'全部有效交手')
+}
+function batchChange(){
+ const menu=$('profile');menu.replaceChildren(new Option('全部脚本',''))
+ for(const key of new Set(allRounds.filter(r=>r.group===$('batch').value).map(r=>r.policy)))menu.add(new Option(cn(key),key))
+ renderHeat()
+}
+if(allRounds.length){
+ for(const key of new Set(allRounds.map(r=>r.group)))$('batch').add(new Option(batchNames[key],key))
+ for(const key of ['Retreat','Guard','Wait','Attack','Dodge','Strafe','Approach','EarlyParry','Parry','Mikiri'])$('response').add(new Option(cn(key),key))
+ $('batch').onchange=batchChange
+ for(const id of ['mode','response','profile'])$(id).onchange=renderHeat
+ $('pageBack').onclick=()=>{page--;samplePage()};$('pageNext').onclick=()=>{page++;samplePage()}
+ $('resetCell').onclick=()=>selectSamples(filtered,'全部有效交手')
+ batchChange()
+}
+const exp=data.results
+const f1=x=>2*x.tp/Math.max(1,2*x.tp+x.fp+x.fn)
+function rowOf(table,cells,head=false){
+ const row=node(table,'tr')
+ for(const v of cells)node(row,head?'th':'td',v)
+ return row
+}
+function selectParam(p){
+ $('proof').value=p[0];$('memory').value=p[1];showTraining()
+}
+function showTraining(){
+ const k=+$('proof').value,seconds=+$('memory').value
+ put('need',k+' 次');put('secs',seconds+' 秒')
+ const grid=$('scoreGrid');grid.replaceChildren()
+ const cols=[4,8,12,16,20,24]
+ rowOf(grid,['证据',...cols.map(v=>v+' 秒')],true)
+ for(const n of [1,2,3]){
+  const tr=rowOf(grid,[n+' 次'])
+  for(const t of cols){
+   const point=exp.training.find(e=>equal(e.params,[n,t])),score=f1(point),td=node(tr,'td')
+   const b=node(td,'button',score.toFixed(3),'point')
+   b.style.background='hsl(172 45% '+Math.max(29,96-score*200)+'%)'
+   b.style.color=score>.20?'white':'#173548'
+   b.setAttribute('aria-label',n+' 次 '+t+' 秒，F1 '+score.toFixed(3))
+   b.onclick=()=>selectParam([n,t])
+   if(k===n&&seconds===t){
+    b.setAttribute('aria-pressed','true')
+    $('trainingStats').replaceChildren()
+    for(const [name,val] of [['命中',point.tp],['误报',point.fp],['漏报',point.fn],['F1',score.toFixed(3)]])makeStat($('trainingStats'),name,val)
+   }
+  }
+ }
+}
+function showReport(){
+ const report=exp.reports[$('held').value],entry=report.all,a=entry.reference,b=entry.selected
+ const table=$('resultTable');table.replaceChildren()
+ const guarded=entry.guarded
+ put('locked',entry.rounds+' 局 · '+(a.tp+a.fn)+' 次真实后撤。'+(guarded?'格挡后调整门槛的规则在最近 24 秒有已结算的有效格挡时要求两次后撤，否则只需一次。':'下表比较原规则与筛选集选定的规则。')+'复测不随滑块改变。')
+ rowOf(table,['参数','命中','误报','漏报','精确率','召回率','F1'],true)
+ const configs=[['原规则',a,exp.reference],['筛选结果',b,exp.selected]]
+ if(guarded)configs.push(['格挡后调整',guarded,['1 或 2',24]])
+ for(const [title,x,params] of configs){
+  rowOf(table,[title+' · '+params[0]+' 次 / '+params[1]+' 秒',x.tp,x.fp,x.fn,fraction(x.tp,x.tp+x.fp),fraction(x.tp,x.tp+x.fn),f1(x).toFixed(3)])
+ }
+ const delta=v=>v>0?'+'+v:String(v)
+ put('trade','相对原规则，命中变化 '+delta(b.tp-a.tp)+' 次，误报变化 '+delta(b.fp-a.fp)+' 次。此项仅做离线对照，未改动游戏选招。')
+ if(guarded)put('trade','调整门槛后，相对始终只需一次的规则，命中变化 '+delta(guarded.tp-b.tp)+' 次，误报变化 '+delta(guarded.fp-b.fp)+' 次。相对正式规则，命中变化 '+delta(guarded.tp-a.tp)+' 次，误报变化 '+delta(guarded.fp-a.fp)+' 次。仅用于离线对照。')
+ const detail=$('breakdown');detail.replaceChildren()
+ const order=guarded?'原 → 一次 → 调整':'原 → 新'
+ rowOf(detail,['脚本','对局','真实后撤','命中 · '+order,'误报 · '+order,'召回率 · '+order],true)
+ for(const [name,v] of Object.entries(report)){
+  if(['all','fixed','adaptive'].includes(name))continue
+  const old=v.reference,now=v.guarded||v.selected,total=old.tp+old.fn
+  const series=[old,v.selected,...(guarded?[v.guarded]:[])],cells=fn=>series.map(fn).join(' → ')
+  const tr=rowOf(detail,[cn(name),v.rounds,total,cells(x=>x.tp),cells(x=>x.fp),cells(x=>fraction(x.tp,total))])
+  if(now.fp>old.fp&&now.tp<=old.tp)tr.className='diff'
+ }
+}
+if(exp){
+ for(const key of ['guard-check','unseen','audit','sequences'])if(exp.reports[key])$('held').add(new Option(batchNames[key],key))
+ $('proof').oninput=$('memory').oninput=showTraining
+ $('original').onclick=()=>selectParam(exp.reference)
+ $('best').onclick=()=>selectParam(exp.selected)
+ $('held').onchange=showReport
+ selectParam(exp.selected);showReport()
+}
+</script></html>

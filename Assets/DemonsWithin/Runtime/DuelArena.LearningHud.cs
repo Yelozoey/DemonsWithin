@@ -10,6 +10,7 @@ namespace DemonsWithin
         private int lastDemonStrikeStep;
         private bool lastDemonStrikePerfect;
         private GUIStyle learningHeading, learningLine, learningMuted, learningRight;
+        private bool showTree;
 
         private void RecordLearningBehavior(DuelBehaviorExecution behavior)
         {
@@ -55,6 +56,11 @@ namespace DemonsWithin
                 return;
 
             CreateLearningStyles();
+            if (showTree)
+            {
+                DrawTree(new Rect(x, top, width, height), scale);
+                return;
+            }
             var tactics = opponent.Tactics;
             Vector3 separation = Vector3.ProjectOnPlane(player.transform.position - demon.transform.position, Vector3.up);
             float distance = separation.magnitude;
@@ -70,6 +76,10 @@ namespace DemonsWithin
                 _ when prediction.samples > 0 => DuelUi.Format("ai.panel.sample", "刚才你选择{0}，还需再观察。", ResponseLabel(prediction.lastResponse)),
                 _ => DuelUi.Text("ai.panel.no_sample", "这个距离尚无足够交手记录。")
             };
+            if (observation.Pending?.SharedRetreatSteps is { Length: > 0 } steps)
+                evidence = steps.Length > 1
+                    ? DuelUi.Format("ai.panel.retreat_transfer", "同距预判后撤 · 证据步 {0}、{1}", steps[0], steps[1])
+                    : DuelUi.Format("ai.panel.retreat_hint", "第 {0} 步曾后撤，只有一次线索。", steps[0]);
             var behavior = opponent.CurrentBehavior;
             string playerStyle = player.Style?.Name == "Fist" ? DuelUi.Text("combat.style.fist", "拳势") :
                 player.Style?.Name ?? DuelUi.Text("ai.panel.default_style", "基础");
@@ -239,11 +249,81 @@ namespace DemonsWithin
             return $"准备  {demon.Loadout.Styles[index].Name} · {(air ? DuelUi.Text("ai.air_ready", "等挑空机会") : DuelUi.Text("ai.ground_ready", "等地面起手"))}";
         }
 
+        private static string NodeTitle(DuelBehavior type) => type switch
+        {
+            DuelBehavior.ReadThreat => "识别威胁",
+            DuelBehavior.FinishCommitted => "完成当前动作",
+            DuelBehavior.Approach => "接近",
+            DuelBehavior.RecoverSpacing => "调整间距",
+            DuelBehavior.Strike => "出招",
+            _ => type.ToString()
+        };
+
+        private string TreeReason(int index)
+        {
+            var node = opponent.TreeNodes[index];
+            if (!node.Enabled)
+                return "已停用";
+            var v = opponent.LiveTree;
+            return opponent.StateAt(index) switch
+            {
+                DuelNodeState.Skipped => "未检查",
+                DuelNodeState.Running => "执行中",
+                DuelNodeState.Success => "已选中",
+                _ when !v.Ready && node.Type != DuelBehavior.ReadThreat => "无法行动",
+                _ => node.Type switch
+                {
+                    DuelBehavior.ReadThreat => !v.Threat ? "无来招" : !v.CanReact ? "无法应对" : "未选防御",
+                    DuelBehavior.FinishCommitted => "可自由行动",
+                    DuelBehavior.Approach => "在范围内",
+                    DuelBehavior.RecoverSpacing => "冷却结束",
+                    DuelBehavior.Strike => v.Wait > 0f ? "冷却中" : "距离不够",
+                    _ => "未通过"
+                }
+            };
+        }
+
+        private void DrawTree(Rect panel, float scale)
+        {
+            using var layout = new DuelUi.Layout("combat.ai", panel);
+            DuelHudSkin.MindPanel(panel);
+            var v = opponent.LiveTree;
+            float pad = 17f * scale, w = panel.width - pad * 2f, x = panel.x + pad;
+            float y = panel.y + 10f * scale, row = (panel.height - 20f * scale) / 10f;
+            GUI.Label(new Rect(x, y, w, row), $"行为树   #{v.Step}", learningHeading);
+            GUI.Label(new Rect(x, y, w, row), "F6  返回", learningRight);
+            y += row;
+            DuelHudSkin.Divider(new Rect(x, y, w, 2f * scale));
+            GUI.Label(new Rect(x, y, w, row), $"{v.Distance:F2} m    出招冷却 {v.Wait:F2} s", learningLine);
+            y += row;
+            int active = opponent.ActiveNode;
+            int first = Mathf.Max(0, active - 4);
+            for (int i = first; i < Mathf.Min(first + 5, opponent.TreeNodes.Count); i++)
+            {
+                var rect = new Rect(x, y, w, row);
+                if (i == active)
+                    Fill(rect, new Color(.12f, .58f, .52f, .36f));
+                GUI.Label(rect, $" {i + 1}   {NodeTitle(opponent.TreeNodes[i].Type)}", i == active ? learningLine : label);
+                GUI.Label(rect, TreeReason(i), i == active ? learningRight : healthStatusRight);
+                y += row;
+            }
+            DuelHudSkin.Divider(new Rect(x, y, w, 2f * scale));
+            string context = v.GuardAdjustment == "recentGuard" ? "近期格挡" :
+                v.GuardAdjustment == "currentGuard" ? "当前格挡" :
+                active < 0 ? "无节点接管" : NodeTitle(opponent.TreeNodes[active].Type);
+            GUI.Label(new Rect(x, y, w, row), $"{context}   /   {v.Intent}", learningLine);
+            GUI.Label(new Rect(x, y + row, w, row), $"候选 {v.Candidate}   ·   {(v.Consumed ? "已接收" : "未接收")}", label);
+            GUI.Label(new Rect(x, y + 2f * row, w, row), $"{(v.Started ? "新动作" : "当前状态")}   /   {demon.Phase}", label);
+        }
+
+        private GUIStyle healthStatusRight;
+
         private void CreateLearningStyles()
         {
             if (learningLine != null)
                 return;
             learningLine = DuelInterface.Text(14, DuelInterface.Cyan, TextAnchor.MiddleLeft, true);
+            healthStatusRight = DuelInterface.Text(13, DuelInterface.Ivory, TextAnchor.MiddleRight);
             learningMuted = DuelInterface.Text(13, DuelInterface.Ivory, TextAnchor.UpperLeft);
             learningMuted.wordWrap = true;
             learningMuted.clipping = TextClipping.Clip;

@@ -1,0 +1,493 @@
+<!doctype html>
+<html lang="zh-CN"><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<title>心魔 · AI 决策时间轴</title>
+<style>
+[hidden]{display:none!important}
+*{box-sizing:border-box}body{margin:0;background:#eef1f5;color:#1b2c42;font:14px/1.55 "Microsoft YaHei UI",sans-serif;font-variant-numeric:tabular-nums}
+main{max-width:1290px;margin:auto;padding:24px 3vw}header,nav,.row,.controls,.jump{display:flex;align-items:center;flex-wrap:wrap;gap:8px}
+h1,h2,h3,p{margin:0}h1{font-size:23px;margin-right:auto;letter-spacing:.02em}h1 span{color:#14746f}h2{font-size:16px;margin-bottom:12px}h3{font-size:21px;line-height:1.4}
+button,select,input{font:inherit;border:1px solid #cdd5df;background:#fff;color:inherit;border-radius:6px;padding:6px 10px;max-width:100%;cursor:pointer}
+button:hover{border-color:#159387;color:#11726f}button:disabled{opacity:.4;cursor:default}button:focus-visible,select:focus-visible,input:focus-visible{outline:3px solid #40b9b4}
+#open,#play{background:#197b74;border-color:transparent;color:white}#play{min-width:72px}
+small,.sub,footer{color:#67798d;font-size:12px}.sub{margin:6px 0 15px}.cover{color:white;background:#172b42;border-radius:13px;padding:17px 20px;margin-bottom:14px}
+.cover button,.cover select,.cover input[type=number]{background:#213b56;border:1px solid #436079;color:#eff7fe}.cover button:hover{border-color:#78d7ce}
+.cover small{color:#b5cadc}.cover .row{justify-content:space-between}.cover h3{color:#85e2d2}#clock{font-family:Consolas,monospace;font-size:20px}
+#step{width:80px}#ticks{display:block;width:100%;height:54px;cursor:pointer;margin-top:10px}#slider{width:100%;accent-color:#71d7cc;margin:0 0 10px;padding:0}
+.controls{justify-content:space-between}.grid{display:grid;grid-template-columns:1fr 1.13fr 1fr;gap:13px}
+article,details{background:white;border:1px solid #dfe4eb;border-radius:12px;padding:17px;min-width:0;overflow-wrap:anywhere}
+.wide{grid-column:span 2}.tag{display:inline-block;border-radius:4px;background:#dcf4f0;color:#09685f;font-weight:600;padding:3px 8px;font-size:12px}
+#arena{width:100%;height:147px;display:block;background:#13283c;border-radius:7px;margin-bottom:9px}.item{display:flex;align-items:center;justify-content:space-between;gap:9px;padding:6px 0;border-bottom:1px solid #eef1f5}
+.item:last-child{border:none}.item>span:first-child{color:#637488;flex-shrink:0}.item b{text-align:right;font-weight:500}.em{background:#e8f7f4;border-radius:6px;padding:9px;color:#08675e}
+.muted{color:#78899c;font-size:13px}.badge{font:12px Consolas,monospace;color:#6a7d94}.jump button{padding:3px 8px;color:#096c64}.jump{margin:7px 0}
+#trace .item{padding:9px 6px}#trace small{display:block}.callout{padding:10px;background:#f1f5f9;border-left:3px solid #3d829e;border-radius:5px;margin-top:8px}
+#alert,.warn{color:#ad442d}details,footer{margin-top:14px}summary{cursor:pointer}pre{white-space:pre-wrap;overflow-wrap:anywhere;max-height:410px;overflow:auto;font-size:13px}
+#events,#plan{max-height:320px;overflow:auto}#events button,#plan button{border:0;padding:3px 6px;color:#057469;font-family:monospace}
+@media(max-width:960px){.grid{grid-template-columns:1fr 1fr}.wide{grid-column:span 1}}@media(max-width:650px){main{padding:12px}header h1{width:100%}.grid{display:block}article{margin-bottom:10px}.cover{padding:14px}select,button{padding:6px 8px}.cover h3{font-size:18px}#clock{font-size:17px}.controls{gap:12px}#source{flex:1;min-width:100px}.cover .row{justify-content:flex-start}}
+#memory{margin-bottom:12px}#memory summary{font-weight:bold;color:#16685e}#memory canvas{width:100%;height:164px;display:block;cursor:pointer}
+#memory .tools{display:flex;flex-wrap:wrap;gap:8px;align-items:center;margin:9px 0}#memoryStats{font-size:14px;font-weight:500}#weights{max-height:104px;overflow:auto}#weights button{font-size:12px}
+</style>
+<main>
+<header><h1><span>心魔</span>　AI 决策时间轴</h1><select id="source" aria-label="切换对局"></select><button id="open">导入本地记录</button><input type="file" id="file" accept=".json,.trace" hidden></header>
+<p class="sub" id="info"></p><p id="alert" role="alert"></p>
+<section id="app" hidden>
+<div class="cover">
+<div class="row"><h3 id="headline"></h3><div><span id="clock"></span>　<input type="number" id="step" aria-label="战斗步"> <small id="total"></small></div></div>
+<canvas id="ticks" aria-label="事件分布，点击跳转"></canvas>
+<input type="range" id="slider" min="1" aria-label="战斗时间轴">
+<div class="controls">
+<nav><button id="prev" title="上一步">−1</button><button id="play">▶ 播放</button><button id="next" title="下一步">+1</button>
+<select id="speed" aria-label="速度"><option value=".25">0.25×</option><option value=".5" selected>0.5×</option><option value="1">1×</option><option value="2">2×</option></select></nav>
+<nav><button id="back" title="上个事件">‹</button><select id="filter" aria-label="定位事件"></select><button id="forward" title="下个事件">›</button><button id="pin">标记此步</button></nav>
+</div></div>
+<div id="pins" class="jump"></div>
+<details id="memory" open>
+<summary>记忆变化　<span id="memoryStats"></span></summary>
+<div class="tools">
+<select id="habit" aria-label="习惯类型"><option value="Retreat">后撤习惯</option><option value="EarlyParry">提前弹反习惯</option></select>
+<select id="band" aria-label="记忆距离"><option value="">跟随当前距离</option><option value="Near">近距</option><option value="Mid">中距</option><option value="Far">远距</option></select>
+<span id="scope" class="tag"></span><small id="check"></small></div>
+<canvas id="curve" aria-label="按有效交手显示习惯估计和单条证据衰减"></canvas>
+<div class="tools"><small>查看某次起手的剩余权重</small><select id="anchor" aria-label="跟踪证据"></select><button id="jumpMemory">跳到起手</button><span id="remains"></span></div>
+<p id="memoryNote" class="muted"></p>
+</details>
+<details id="audit" style="margin:0 0 14px;padding:10px 16px"><summary>整局诊断　·　含后续结果，展开定位误判和未执行计划</summary><div id="issues"></div></details>
+<div class="grid">
+<article><h2>01　决策前的局面</h2><canvas id="arena"></canvas><div id="state"></div></article>
+<article><h2>02　行为树怎样选择</h2><div id="trace"></div></article>
+<article><h2>03　意图与实际动作</h2><div id="action"></div></article>
+<article><h2>04　玩家习惯与证据</h2><div id="evidence"></div></article>
+<article><h2>05　战术计划</h2><select id="pickPlan" aria-label="回查请求" hidden></select><div id="plan"></div></article>
+<article><h2>06　最近事件</h2><div id="events"></div></article>
+</div>
+<details id="detail"><summary>展开当前步原始记录　·　坐标、速度、动作帧、计时、候选及模型请求</summary><pre id="raw"></pre></details>
+<footer>左右方向键逐步查看，空格播放或暂停。时间按战斗步计，停顿和渲染帧未单独采样。图上三行依次为起招、交手结算和模型事件，整条分布用于导航。面板只展示到当前步为止的证据。俯视图采用世界 X、Z 坐标。文件由浏览器在本地读取。</footer>
+</section></main>
+<script>
+'use strict'
+const sets=/*DATA*/[], $=id=>document.getElementById(id)
+const labels={ReadThreat:'识别威胁',FinishCommitted:'完成当前动作',Approach:'接近',RecoverSpacing:'调整间距',Strike:'出招',Failure:'未通过',Success:'已选中',Running:'执行中',Skipped:'未检查',Disabled:'已停用',Chase:'追击',Retreat:'后撤',GroundChain:'地面连段',AirChain:'空中连段',DelayedStrike:'延迟攻击',Delayed:'延迟攻击',FastStrike:'快速攻击',Thrust:'突刺',BlinkStrike:'闪现攻击',Slide:'滑步',Circle:'绕行',Avoid:'侧移',Dodge:'闪避',Ready:'就绪',Windup:'前摇',Recovery:'收招',Active:'生效',Stagger:'硬直',Guard:'格挡',Wait:'等待',Quick:'快攻',Attack:'攻击',None:'无',Hit:'命中',Miss:'落空',Parry:'弹反',Block:'格挡',Baseline:'基础规则',ThrustAgainstRetreat:'针对后撤突刺',BlinkAgainstRetreat:'针对后撤闪现',DelayAgainstEarlyParry:'针对提前弹反',LlmPlan:'模型计划',Fixed:'固定',Adaptive:'自适应',EarlyParry:'提前弹反',Strafe:'横移',observe:'观察中',tentative:'待确认',ready:'明确预测',recheck:'重新观察',observed:'观察窗结束',request:'发出请求',selected:'模型选中',accepted:'校验采纳',strategy_applied:'激活计划',branch_intent_waiting:'等待执行',branch_intent_blocked:'执行受阻',branch_started:'分支起招',used:'实际使用',ended:'计划结束',outcome:'结算',rejected:'拒绝',timeout:'超时',pursue:'追击',slide:'滑步',chase:'追击',Walk:'步行',Run:'跑动',Sprint:'冲刺',BusyAtTell:'玩家忙碌',OutsideReach:'范围外',Interrupted:'被打断',NoReactionWindow:'无反应窗口',Eligible:'有效交手'}
+Object.assign(labels,{Move:'移动',Performed:'按下',Canceled:'松开',Consumed:'已执行',circle:'绕行',avoid:'回避',ground_chain:'地面连段',blink_strike:'闪现攻击',air_chain:'空中连段',fist_ground_branch:'拳法地面分支',chase_far:'远距追击',thrust_near:'近距突刺',ground_safe:'地面稳攻',thrust_probe:'突刺试探',waiting_for_grounded_ready:'等待落地并恢复行动',input_already_buffered:'已有输入在缓冲',fighter_committed:'当前动作未结束',out_of_reach:'距离不够',Cooldown:'冷却中',incoming_threat:'需要应对来招',needs_sprint:'尚未冲刺','Strategy premise changed':'策略前提变化','Strategy window ended':'策略到期',Guarded:'被格挡'})
+const cn=v=>Object.hasOwn(labels,v)?labels[v]:v||'—',num=v=>Number.isFinite(v)?v.toFixed(2):'—',pct=v=>Math.round(v*100)+'%'
+const write=(id,v)=>$(id).textContent=v,clear=id=>$(id).replaceChildren()
+function add(parent,tag,text,cls=''){let n=document.createElement(tag);n.textContent=text;n.className=cls;parent.append(n);return n}
+function line(id,k,v,cls=''){const d=add($(id),'div','','item '+cls);add(d,'span',k);add(d,'b',v);return d}
+function tip(id,text,cls='muted'){return add($(id),'p',text,cls)}
+function jump(parent,n,title){const b=add(parent,'button',title||'#'+n);b.onclick=()=>seek(n);return b}
+let src,r,frames,ops,events,marks,low,end,s=1,active=0,playing=false,last=0,frac=0,raf=0,raw
+function validate(x){
+ const y=x.record||x,a=x.frames||[],lost=x.dropped||0
+ if(!Number.isInteger(y.step)||y.step<1||y.step>2000000||!Array.isArray(y.opportunities)||!Array.isArray(a))throw Error('请选择单人对局 JSON 或 .trace 文件')
+ if(a.length&&(x.version!==1||a.length+lost!==y.step||a.some((f,i)=>!f||f.step!==i+lost+1||!f.player?.pos||!f.demon?.pos||!f.afterPlayer||!f.afterDemon||!Array.isArray(f.nodes)||!Array.isArray(f.states)||f.states.length!==f.nodes.length)))throw Error('逐步记录缺失或版本不匹配')
+ for(const k of ['input','strikes','llm','opponentBehaviors','opportunities'])if(y[k]&&(!Array.isArray(y[k])||y[k].some(e=>!e||typeof e!=='object')))throw Error('事件列表损坏')
+ return {record:y,frames:a,dropped:lost,title:x.title}
+}
+function wrong(o){return o.status==='Eligible'&&o.endStep>0&&((o.sequenceForecast&&o.response!==o.sequenceForecast)||(o.prediction?.state==='ready'&&o.prediction.response!==o.response))}
+function diagnose(){
+ clear('issues')
+ const messages=[],requests=new Map()
+ for(const e of r.llm||[]){
+  if(!e.requestId)continue
+  if(!requests.has(e.requestId))requests.set(e.requestId,[])
+  requests.get(e.requestId).push(e)
+ }
+ let accepted=0,used=0,rejected=0,missing=0,pending=0
+ for(const [id,log] of requests){
+  const find=k=>log.find(e=>e.kind===k)
+  const yes=find('accepted'),no=find('rejected'),done=find('ended'),applied=find('used')
+  const blocked=log.findLast(e=>/blocked/.test(e.kind))
+  if(yes)accepted++
+  if(applied)used++
+  if(no){rejected++;messages.push([no.step,'P'+id+'　校验拒绝 · '+cn(no.reason),id])}
+  else if(!applied){
+   const last=log.at(-1)
+   if(done&&yes){
+    missing++;messages.push([done.step,'P'+id+'　采纳后结束，未记录使用 · '+cn(blocked?.reason||done.reason),id])
+   }else if(/failed|timeout|expired/.test(last.kind)){
+    messages.push([last.step,'P'+id+'　'+cn(last.kind)+' · '+cn(last.reason),id])
+   }else{
+    pending++;messages.push([last.step,'P'+id+'　记录不完整或尚未结束',id])
+   }
+  }else if(blocked)messages.push([blocked.step,'P'+id+'　执行曾受阻，另有使用记录 · '+cn(blocked.reason),id])
+ }
+ const resolved=ops.filter(o=>o.status==='Eligible'&&o.endStep>0&&(o.sequenceForecast||o.prediction?.state==='ready'))
+ const misses=resolved.filter(wrong)
+ for(const o of misses){
+  const p=[o.sequenceForecast,o.prediction?.state==='ready'?o.prediction.response:null].filter(v=>v&&v!==o.response)
+  messages.push([o.endStep,'#'+o.startStep+' 起手，预测'+[...new Set(p)].map(cn).join(' / ')+'，实际'+cn(o.response),0])
+ }
+ tip('issues','已结算且有明确预测的交手 '+resolved.length+' 次，其中至少一条预测错误 '+misses.length+' 次。','callout')
+ if(requests.size)tip('issues','按请求号去重　采纳 '+accepted+'　使用 '+used+'　拒绝 '+rejected+'　采纳后结束未用 '+missing+'　未完成或记录不足 '+pending,'callout')
+ for(const [n,text,id] of messages.sort((a,b)=>a[0]-b[0])){
+  const d=add($('issues'),'div','','item')
+  const b=jump(d,n);b.disabled=n<low||n>end
+  b.onclick=()=>{ $('pickPlan').value='0';seek(n);if(id){$('pickPlan').value=id;seek(n)}$('audit').open=false }
+  add(d,'b',text)
+ }
+ if(!messages.length)tip('issues','现有记录中没有以上异常。')
+}
+function load(i,focus){
+ $('anchor').replaceChildren();$('band').value='';$('habit').value='Retreat'
+ clear('pickPlan')
+ $('audit').open=false;clear('issues')
+ stop();src=validate(sets[i]);active=i;r=src.record;frames=src.frames;low=frames.length?src.dropped+1:0;end=r.step
+ ops=[...r.opportunities];if(r.hasOpenOpportunity&&r.openOpportunity)ops.push(r.openOpportunity)
+ completed=ops.filter(o=>o.status==='Eligible'&&o.endStep>=o.startStep).sort((a,b)=>a.endStep-b.endStep)
+ events=[];marks={起招:[],结算:[],明确预测:[],预测失误:[],模型事件:[],执行受阻:[],输入:[],受到威胁:[]}
+ function push(n,type,text){if(n<0||n>end||!Number.isInteger(n))return;events.push({n,type,text});if(marks[type])marks[type].push(n)}
+ for(const o of ops){
+  push(o.startStep,'起招',cn(o.opener));if(o.responseStep>=o.startStep)push(o.responseStep,'反应',cn(o.response))
+  if(o.endStep>=o.startStep)push(o.endStep,'结算',cn(o.result))
+  if(o.sequenceForecast||o.prediction?.state==='ready')marks.明确预测.push(o.startStep)
+  if(wrong(o))marks.预测失误.push(o.endStep)
+ }
+ for(const e of r.llm||[]){push(e.step,'模型事件',cn(e.kind)+(e.requestId?' · P'+e.requestId:''));if(/blocked|rejected|expired|timeout|failed/.test(e.kind))marks.执行受阻.push(e.step)}
+ for(const e of r.input||[])push(e.step,'输入',cn(e.action)+' · '+cn(e.phase))
+ for(const e of r.strikes||[])push(e.step,e.attacker==='Player'?'玩家':'心魔',cn(e.result))
+ for(const e of r.opponentBehaviors||[])push(e.step,'行为',cn(e.move)+(e.planId?' · P'+e.planId:''))
+ frames.forEach((f,i)=>{if(f.threat&&!frames[i-1]?.threat)push(f.step,'受到威胁','可触及的来招')})
+ events.sort((a,b)=>a.n-b.n);clear('filter')
+ for(const [k,a] of Object.entries(marks)){marks[k]=[...new Set(a.filter(n=>n>=low&&n<=end))].sort((a,b)=>a-b);if(marks[k].length)$('filter').add(new Option(k+' · '+marks[k].length,k))}
+ $('source').value=i;$('app').hidden=false
+ for(const id of ['slider','step']){$(id).min=low;$(id).max=end}
+ write('total','/ '+end+' 步')
+ const dropped=['droppedInput','droppedStrikes','droppedOpportunities','droppedOpponentBehaviors'].some(k=>r[k]>0)
+ write('info',(frames.length?'逐步追踪 · '+frames.length+' 个战斗步':'事件记录 · 未采集逐步状态')+'　/　'+(r.fixedStepSeconds?Math.round(1/r.fixedStepSeconds)+' 步每秒':'步长未记录')+(src.dropped?'　/　仅保留第 '+low+' 步起的状态':'')+(dropped?'　/　部分旧事件已被覆盖':''))
+ const rich=ops.find(o=>o.prediction?.state==='ready'&&o.sharedRetreatSteps?.length)||ops.find(o=>o.sequenceForecast)
+ seek(focus??rich?.startStep??r.llm?.find(e=>e.kind==='used')?.step??marks.起招[0]??low)
+}
+let completed=[]
+const bandAt=d=>d<=1.5?'Near':d<=2.45?'Mid':'Far'
+const rangeName={Near:'近距',Mid:'中距',Far:'远距'}
+function estimate(history,band,habit){
+ let total=0,count=0,exact=0,yes=0
+ for(const o of history){
+  total*=.88;count*=.88;exact*=.88;yes*=.88
+  if(habit==='EarlyParry'&&o.opener!=='Quick')continue
+  const hit=Number(o.response===habit)
+  total++;count+=hit
+  if(o.distance===band){exact++;yes+=hit}
+ }
+ const local=exact>=2.35,weight=local?exact:total
+ return {local,weight,p:((local?yes:count)+.5)/(weight+2)}
+}
+function memory(){
+ const f=frames[s-low],history=completed.filter(o=>o.endStep<s),habit=$('habit').value,choice=$('anchor')
+ const auto=f?bandAt(f.distance):history.at(-1)?.distance
+ const band=$('band').value||auto||'Mid'
+ const gap=r.droppedOpportunities>0||!!(f&&history.length!==f.eligible)
+ if(gap){
+  write('memoryStats','历史不完整，已停用回算')
+  for(const e of $('memory').children)if(e.tagName!=='SUMMARY')e.hidden=true
+  return
+ }
+ for(const e of $('memory').children)if(e.tagName!=='SUMMARY')e.hidden=false
+ const points=[estimate([],band,habit)]
+ for(let i=1;i<=history.length;i++)points.push(estimate(history.slice(0,i),band,habit))
+ const last=points.at(-1),ready=last.weight>=2.35&&last.p>=.58
+ write('memoryStats','· '+cn(habit)+' '+pct(last.p)+'　证据 '+num(last.weight)+'　'+(ready?'已达习惯门槛':'未达习惯门槛'))
+ if(!$('memory').open)return
+ write('scope',rangeName[band]+(last.local?' · 只看同距':' · 同距证据不足，合并各距离'))
+ const base=habit==='Retreat'?'retreat':'parry'
+ write('check',!f?'按已结算记录回算':band!==auto?'指定距离假设':Math.abs(f[base+'N']-last.weight)<.0001&&Math.abs(f[base+'P']-last.p)<.0001?'与本步 Unity 读数一致':'与采集读数不符')
+ const list=history.map((o,i)=>({o,i})).filter(({o})=>habit==='Retreat'||o.opener==='Quick')
+ const key=habit+'|'+list.map(x=>x.o.startStep).join(',')
+ if(choice.dataset.key!==key||!choice.options.length){
+  const old=choice.value;choice.dataset.key=key;choice.replaceChildren()
+  for(const {o} of list)choice.add(new Option('#'+o.startStep+' · '+cn(o.response)+' / '+rangeName[o.distance],o.startStep))
+  if(list.some(x=>String(x.o.startStep)===old))choice.value=old
+ }
+ const ref=list.find(x=>x.o.startStep===+choice.value),start=ref?ref.i+1:-1
+ choice.disabled=$('jumpMemory').disabled=!ref||ref.o.startStep<low
+ write('remains',ref?num(Math.pow(.88,history.length-start))+' / 1.00　'+(last.local&&ref.o.distance!==band?'当前统计未采用这一距离':'当前统计采用'):'还没有可跟踪的交手')
+ write('memoryNote','截至本步决策前，共 '+history.length+' 次有效交手。每新增一次，旧证据乘 0.88。'+(habit==='EarlyParry'?'仅快攻计入提前弹反。':'')+'零样本的 25% 来自初始估计。权重达到 2.35 且习惯估计达到 58% 才参与习惯判断。跨招式后撤预测另有 24 秒时限。')
+ const {g,w,h}=canvas('curve'),pad=39,span=w-pad-15,N=history.length
+ const x=i=>pad+span*i/Math.max(1,N),y=p=>h-28-p*(h-63)
+ g.font='12px sans-serif';g.textAlign='left'
+ for(const [v,c,l] of [[0,'#1a7973','习惯估计'],[1,'#be7528','所选权重'],[2,'#78889c','58% 门槛']]){
+  g.fillStyle=c;g.fillRect(3+v*w/3,10,13,3);g.fillText(l,20+v*w/3,16)
+ }
+ g.textAlign='right'
+ for(const p of [0,.25,.58,1]){
+  g.fillStyle='#6d7c8c';g.fillText(pct(p),pad-5,y(p)+4)
+  g.strokeStyle=p===.58?'#798ba0':'#e2e9ed';g.setLineDash(p===.58?[5,4]:[]);g.beginPath();g.moveTo(pad,y(p));g.lineTo(w-10,y(p));g.stroke()
+ }
+ g.setLineDash([]);g.textAlign='center'
+ for(let i=0;i<=N;i++)if(i===N||i%Math.max(1,Math.ceil(42*N/span))===0&&x(N)-x(i)>30)g.fillText(i?'#'+history[i-1].startStep:'初始',x(i),h-7)
+ function series(color,first,get){
+  g.strokeStyle=g.fillStyle=color;g.lineWidth=2;g.beginPath()
+  for(let i=first;i<=N;i++)g.lineTo(x(i),y(get(i)))
+  g.stroke()
+  for(let i=first;i<=N;i++){g.beginPath();g.arc(x(i),y(get(i)),i===N?4:2.6,0,2*Math.PI);g.fill()}
+ }
+ if(ref)series('#be7528',start,i=>.88**(i-start))
+ series('#1a7973',0,i=>points[i].p)
+ $('curve').onclick=e=>{const i=Math.round((e.offsetX-pad)*N/span);if(i>0&&i<=N)seek(history[i-1].endStep+1)}
+}
+for(const id of ['habit','band','anchor'])$(id).onchange=memory
+$('memory').ontoggle=()=>{if(src)memory()}
+$('jumpMemory').onclick=()=>seek(+$('anchor').value)
+function canvas(id){
+ const c=$(id),w=c.clientWidth,h=c.clientHeight,p=window.devicePixelRatio||1
+ c.width=w*p;c.height=h*p
+ const g=c.getContext('2d');g.scale(p,p);return {w,h,g}
+}
+function draw(f){
+ const {w,h,g}=canvas('ticks'),x=n=>5+(w-10)*(n-low)/Math.max(1,end-low)
+ ;['起招','结算','模型事件'].forEach((k,i)=>{
+  g.fillStyle='#2c4965';g.fillRect(4,6+16*i,w-8,9);g.fillStyle=['#60d6c4','#ecae6b','#b59ae7'][i]
+  for(const n of marks[k])g.fillRect(x(n)-1.5,6+16*i,3,9)
+ })
+ g.fillStyle='#fff';g.fillRect(x(s)-1,1,2,h-1)
+ $('arena').hidden=!f;if(!f)return
+ const a=canvas('arena'),c=a.g,u=a.w/2,v=a.h/2,scale=Math.min(35,Math.min(a.w-62,a.h-44)/Math.max(1,f.distance))
+ const px=(f.player.pos.x+f.demon.pos.x)/2,pz=(f.player.pos.z+f.demon.pos.z)/2
+ const project=o=>[u+(o.pos.x-px)*scale,v-(o.pos.z-pz)*scale]
+ c.fillStyle='#30516a'
+ for(let j=u%scale;j<a.w;j+=scale)c.fillRect(j,0,1,a.h)
+ for(let j=v%scale;j<a.h;j+=scale)c.fillRect(0,j,a.w,1)
+ c.strokeStyle='#9cbbd1';c.setLineDash([4,4]);c.beginPath();c.moveTo(...project(f.player));c.lineTo(...project(f.demon));c.stroke();c.setLineDash([])
+ for(const [k,color,text] of [['player','#6cddcd','玩家'],['demon','#ffab7b','心魔']]){
+  c.strokeStyle=color;c.lineWidth=2;c.beginPath()
+  for(const row of frames.slice(Math.max(0,s-low-35),s-low+1))c.lineTo(...project(row[k]))
+  c.globalAlpha=.5;c.stroke();c.globalAlpha=1
+  const [xx,yy]=project(f[k]);c.fillStyle=color;c.beginPath();c.arc(xx,yy,7,0,Math.PI*2);c.fill()
+  c.font='bold 12px sans-serif';c.textAlign='center';c.fillText(text,xx,yy+(yy>=v?20:-12))
+ }
+ c.fillStyle='#d5e5ef';c.textAlign='left';c.font='12px sans-serif';c.fillText(num(f.distance)+' m',9,17)
+}
+function reason(f,node){
+ if(!f)return '未记录逐步状态'
+ switch(node){
+  case 'ReadThreat':return '检测到可触及的来招，进入应对分支'
+  case 'FinishCommitted':return '当前无法自由行动，等待动作结束'
+  case 'Approach':return cn(f.candidate)+' 尚未进入可出招距离'
+  case 'RecoverSpacing':return '出招还需等待 '+num(f.wait)+' 秒'
+  case 'Strike':return '冷却已结束，'+cn(f.candidate)+' 在出招距离内'
+  default:return '本步没有行为树节点接管，检查连段、策略或状态限制'
+ }
+}
+function body(f){
+ const node=f?.nodes[f.active]
+ if(!f){
+  const req=(r.llm||[]).findLast(e=>e.step<=s&&e.kind==='request'&&e.contextJson)
+  let windowData
+  try{if(req)windowData=JSON.parse(req.contextJson)}catch{}
+  if(windowData&&windowData.toStep<=s){
+   const w=windowData
+   line('state','最近请求 P'+req.requestId,'观察 #'+w.fromStep+' – '+w.toStep,'em')
+   line('state','距离变化',num(w.startMetres)+' → '+num(w.endMetres)+' 米')
+   line('state','后撤时长',num(w.retreatSeconds)+' 秒')
+   line('state','横移时长',num(w.strafeSeconds)+' 秒')
+   line('state','窗末玩家 / 心魔',cn(w.playerPhase)+' / '+cn(w.demonPhase))
+   tip('trace','行为树未记录。下方为最近请求 P'+req.requestId+' 的合法候选。')
+   for(const g of w.goals||[])line('trace',cn(g.goal),(g.branches||[]).map(cn).join(' / '))
+  }else tip('trace','未记录行为树节点。可在战术计划中核对请求、采纳及起招。')
+  tip('state','这份记录只有离散事件。移动、生命值和动作帧没有连续采样。')
+  return
+ }
+ for(const [k,title] of [['player','玩家'],['demon','心魔']]){
+  const p=f[k];line('state',title+' · '+p.hp+'/'+p.max,cn(p.phase)+'　'+num(p.frame)+' 帧')
+ }
+ line('state','攻击冷却',num(f.wait)+' 秒');line('state','步法冷却',num(f.footwork)+' 秒')
+ line('state','威胁',f.threat?'有 · '+num(f.hitIn)+' 秒':'无')
+ for(let i=0;i<f.nodes.length;i++){
+  const d=line('trace',(i+1)+'　'+cn(f.nodes[i]),cn(f.states[i]),i===f.active?'em':'')
+  if(f.states[i]==='Failure'){
+   const why={ReadThreat:!f.threat?'无来招':!f.canReact?'无法应对':'未选防御',FinishCommitted:'可自由行动',
+    Approach:f.ready?'已在范围内':'无法行动',RecoverSpacing:f.ready?'冷却结束':'无法行动',
+    Strike:!f.ready?'无法行动':f.wait>0?'冷却中':'距离不够'}
+   if(why[f.nodes[i]])d.lastChild.textContent=why[f.nodes[i]]
+  }
+  if(f.states[i]==='Skipped')d.classList.add('muted')
+ }
+ tip('trace',reason(f,node),'callout')
+}
+function action(f,o,exe){
+ const a='action'
+ if(f){
+  line(a,'基础候选',cn(f.baseline));line(a,'进入行为树',cn(f.candidate))
+  line(a,'意图',cn(f.move)+' · '+cn(f.action),'em')
+  line(a,'已接收动作输入',f.consumed?'是':'否');line(a,'启动新动作',f.started?'是':'否')
+  line(a,'步末状态',cn(f.afterDemon.phase)+' · '+num(f.afterDemon.frame)+' 帧')
+  if(f.afterDemon.action)tip(a,f.afterDemon.action,'badge')
+  line(a,'实际生命变化','玩家 '+(f.afterPlayer.hp-f.player.hp)+'　心魔 '+(f.afterDemon.hp-f.demon.hp))
+  line(a,'玩家输入',num(f.input.x)+' / '+num(f.input.y)+' · '+(f.blocking?'格挡':cn(f.press)))
+ }else{
+  if(exe){line(a,'最近行为','#'+exe.step+' · '+cn(exe.move));line(a,'来源',exe.planId?'模型 P'+exe.planId:'本地');if(exe.clip)tip(a,exe.clip,'badge')}
+  else tip(a,'截至当前步，没有可用执行事件。')
+  if(o){line(a,'上次起手','#'+o.startStep+' · '+cn(o.opener));line(a,'当时距离',num(o.startMetres)+' 米')}
+ }
+ if(o&&o.startStep===s)line(a,'起手依据',cn(o.tactic))
+}
+function evidence(f,o){
+ const a='evidence'
+ if(f){
+  line(a,'决策前有效交手',f.eligible+' 次')
+  line(a,'后撤习惯',pct(f.retreatP)+' · 证据权重 '+num(f.retreatN))
+  line(a,'提前弹反',pct(f.parryP)+' · 证据权重 '+num(f.parryN))
+ }
+ if(!o){tip(a,'尚未起招。');return}
+ const p=o.prediction||{},closed=o.endStep>=o.startStep&&o.endStep<=s,reacted=o.responseStep>=o.startStep&&o.responseStep<=s
+ line(a,'最近起手','#'+o.startStep+' · '+cn(o.opener))
+ if(p.state)line(a,cn(p.state),cn(p.response)+(p.probability>0?' · '+pct(p.probability):''),'em')
+ if(o.sequenceForecast)line(a,'交替预测',cn(o.sequenceForecast))
+ for(const [kind,steps] of [['后撤证据',o.sharedRetreatSteps],['交替证据',o.sequenceEvidence]]){
+  if(!steps?.length)continue
+  const row=add($(a),'div','','jump');add(row,'small',kind)
+  for(const n of steps)if(n<o.startStep&&n>=low)jump(row,n)
+ }
+ line(a,'玩家反应',reacted?'#'+o.responseStep+' · '+cn(o.response):closed?cn(o.response):'尚未观察到')
+ line(a,'交手结果',closed?'#'+o.endStep+' · '+cn(o.result)+' / '+cn(o.status):'尚未结算')
+ if(closed&&wrong(o))tip(a,'预测与实际不同，可点击证据步回查。','warn')
+ tip(a,'起手预测在出招后生成。习惯概率是按距离统计的历史估计。')
+}
+function visible(o){
+ if(!o)return null
+ const x={...o}
+ if(x.endStep<0||x.endStep>s)for(const k of ['endStep','status','result','radialMetres'])delete x[k]
+ if(x.responseStep<0||x.responseStep>s)for(const k of ['responseStep','response','responseFrame'])delete x[k]
+ return x
+}
+function seek(n,pause=true){
+ if(pause)stop()
+ s=Math.max(low,Math.min(end,Math.round(Number(n)||0)))
+ $('slider').value=$('step').value=s
+ $('prev').disabled=s===low;$('next').disabled=s===end
+ const f=frames[s-low],o=ops.findLast(x=>x.startStep<=s),exe=(r.opponentBehaviors||[]).findLast(x=>x.step<=s)
+ const heads=document.querySelectorAll('.grid h2')
+ heads[0].textContent=f?'01　决策前的局面':'01　最近的观察窗'
+ heads[1].textContent=f?'02　行为树怎样选择':'02　候选目标与分支'
+ const t=f?.time??(r.fixedStepSeconds?s*r.fixedStepSeconds:null)
+ write('clock',t==null?'战斗步':num(t)+' s')
+ for(const key of ['state','trace','action','evidence','events','plan'])clear(key)
+ write('headline',f?cn(f.mode)+'　/　'+(f.nodes[f.active]?cn(f.nodes[f.active]):'状态检查')+'　·　'+cn(f.move):'事件回查　/　'+cn(exe?.move))
+ draw(f);body(f);action(f,o,exe);evidence(f,o);memory()
+ const model=plan(f)
+ for(const e of events.filter(x=>x.n<=s).slice(-9).reverse()){
+  const d=add($('events'),'div','','item')
+  jump(d,e.n);add(d,'small',e.type);add(d,'b',e.text)
+ }
+ if(!$('events').children.length)tip('events','暂无事件')
+ raw={decision:f,opportunity:visible(o),lastExecution:exe,plan:model}
+ for(const k of ['strikes','input','opponentBehaviors','llm'])raw[k]=(r[k]||[]).filter(x=>x.step===s)
+ write('raw',$('detail').open?JSON.stringify(raw,null,2):'')
+ const a=marks[$('filter').value]||[]
+ $('back').disabled=!a.some(x=>x<s);$('forward').disabled=!a.some(x=>x>s)
+}
+function stop(){playing=false;cancelAnimationFrame(raf);write('play','▶ 播放')}
+function play(){
+ if(playing)return stop()
+ if(s===end)seek(low)
+ playing=true;write('play','Ⅱ 暂停');last=performance.now();frac=0
+ function tick(t){
+  frac+=Math.min(200,t-last)*Number($('speed').value)/(1000*(r.fixedStepSeconds||.02));last=t
+  const step=Math.floor(frac);frac-=step
+  if(step)seek(s+step,false)
+  if(s>=end)return stop()
+  if(playing)raf=requestAnimationFrame(tick)
+ }
+ raf=requestAnimationFrame(tick)
+}
+function plan(f){
+ const a='plan',all=(r.llm||[]).filter(e=>e.step<=s)
+ const ids=[...new Set(all.map(e=>e.requestId).filter(n=>n>0))]
+ const sel=$('pickPlan'),selected=+sel.value
+ sel.hidden=!ids.length
+ if(sel.dataset.ids!==ids.join(',')||!sel.options.length){
+  sel.dataset.ids=ids.join(',');sel.replaceChildren(new Option('跟随当前请求','0'))
+  for(const n of ids)sel.add(new Option('回查 P'+n,n))
+  if(ids.includes(selected))sel.value=selected
+ }
+ if(f?.mode==='LLM'){
+  line(a,'正在请求',f.pending?'是':'否');line(a,'观察窗剩余',num(f.windowTime)+' 秒')
+  line(a,'生效计划',f.plan?'P'+f.plan+' · '+cn(f.goal):'无')
+  if(f.plan)line(a,'策略剩余',num(f.planTime)+' 秒')
+  if(f.pause)tip(a,f.pause)
+ }
+ const id=+sel.value||f?.intentPlan||f?.plan||all.findLast(e=>e.requestId>0)?.requestId
+ if(!id){
+  if(f?.mode!=='LLM')tip(a,f?'本步使用本地策略，没有模型计划。':'截至本步没有模型请求记录。')
+  if(f){
+   line(a,'本地策略',f.guardAdjustment==='recentGuard'?'近期格挡，改用延迟攻击':f.guardAdjustment==='currentGuard'?'当前格挡，改用延迟攻击':cn(f.tactic));line(a,'探测轮次',f.candidate?(f.probe?'是':'否'):'未进入')
+   line(a,'目标在出招范围',f.candidate?(f.inRange?'是':'否'):'未进入')
+   line(a,'后撤压力累计',num(f.pressure)+' 秒')
+   tip(a,'切换到模型样本，可回查候选、采纳、阻塞和实际执行。','callout')
+  }
+  return []
+ }
+ const chain=all.filter(e=>e.requestId===id)
+ const request=chain.find(e=>e.kind==='request'),pick=chain.find(e=>e.kind==='selected'),used=chain.find(e=>e.kind==='used')
+ const status=chain.some(e=>e.kind==='rejected')?'校验拒绝':used?'已记录使用':chain.some(e=>e.kind==='accepted')?'已采纳，未见使用':pick?'已选中，未见采纳':'未见采纳'
+ line(a,'请求 P'+id,status+(chain.some(e=>e.kind==='ended')?' · 已结束':''),'em')
+ if(pick)line(a,'请求耗时',pick.latencyMs+' ms')
+ if(request?.offers?.length)tip(a,'候选　'+request.offers.map(cn).join(' / '))
+ if(pick){line(a,'模型目标',cn(pick.goal));tip(a,'选中　'+(pick.branches||[]).map(cn).join(' → '))}
+ const cited=[...new Set(chain.flatMap(e=>e.evidence||[]).filter(n=>n>=low&&n<=s))]
+ if(cited.length){const box=add($(a),'div','','jump');add(box,'small','引用步');for(const n of cited)jump(box,n)}
+ for(const e of chain.slice().reverse()){
+  const d=add($(a),'div','','item')
+  jump(d,e.step);add(d,'small',cn(e.kind));add(d,'b',cn(e.reason||e.tactic||(e.latencyMs?e.latencyMs+' ms':'')))
+ }
+ return chain.map(e=>{
+  const v={...e}
+  if(v.contextJson)try{v.contextJson=JSON.parse(v.contextJson)}catch{}
+  return v
+ })
+}
+$('play').onclick=play
+$('audit').ontoggle=()=>{if($('audit').open){stop();diagnose()}else clear('issues')}
+$('pickPlan').onchange=()=>seek(s)
+$('slider').oninput=e=>seek(e.target.value)
+$('step').onchange=e=>seek(e.target.value)
+$('ticks').onclick=e=>seek(low+(end-low)*(e.offsetX-5)/Math.max(1,e.target.clientWidth-10))
+$('prev').onclick=()=>seek(s-1);$('next').onclick=()=>seek(s+1)
+$('filter').onchange=()=>seek(s)
+$('back').onclick=()=>seek(marks[$('filter').value].findLast(n=>n<s)??s)
+$('forward').onclick=()=>seek(marks[$('filter').value].find(n=>n>s)??s)
+$('detail').ontoggle=()=>write('raw',$('detail').open?JSON.stringify(raw,null,2):'')
+$('source').onchange=e=>load(+e.target.value)
+$('open').onclick=()=>$('file').click()
+$('file').onchange=async e=>{
+ const file=e.target.files[0];if(!file)return
+ const old=active;stop()
+ try{
+  if(file.size>64*1024*1024)throw Error('文件超过 64 MB')
+  const v=validate(JSON.parse((await file.text()).replace(/^\uFEFF/,'')))
+  v.title=file.name;v.version=1
+  $('source').add(new Option(v.title,sets.length));sets.push(v)
+  try{load(sets.length-1)}catch(err){
+   sets.pop();$('source').remove(sets.length);if(sets.length)load(old);else $('app').hidden=true
+   throw err
+  }
+  write('alert','')
+ }catch(err){write('alert','无法载入　'+err.message)}
+ e.target.value=''
+}
+$('pin').onclick=()=>{
+ stop()
+ const key='#'+active+'-'+s
+ if(active<bundled)location.hash=key
+ const b=add($('pins'),'button',src.title+' · '+s),a=active,n=s
+ b.onclick=()=>load(a,n)
+ if($('pins').children.length>8)$('pins').firstChild.remove()
+}
+function navigate(){
+ const m=location.hash.match(/^#(\d+)-(\d+)$/)
+ if(m&&+m[1]<bundled)load(+m[1],+m[2])
+ else if(bundled)load(0)
+ else write('info','选择本机的 .trace 或单人对局 JSON 文件开始。')
+}
+const bundled=sets.length
+sets.forEach((x,i)=>$('source').add(new Option(x.title,i)))
+window.onhashchange=()=>{if(location.hash!=='#'+active+'-'+s)navigate()}
+window.onresize=()=>{if(src){draw(frames[s-low]);memory()}}
+document.onkeydown=e=>{
+ if(!src||e.altKey||e.ctrlKey||e.metaKey||['SELECT','INPUT','BUTTON'].includes(e.target.tagName))return
+ if(e.key===' ')play()
+ else if(e.key==='ArrowLeft')seek(s-1)
+ else if(e.key==='ArrowRight')seek(s+1)
+ else return
+ e.preventDefault()
+}
+navigate()
+</script></html>

@@ -23,7 +23,7 @@ namespace DemonsWithin
         public string[] offers, branches;
     }
 
-    public sealed class LlmTacticsPlanner
+    public sealed partial class LlmTacticsPlanner
     {
         public const float WindowSeconds = 3f;
         private const float RouteSeconds = 6f;
@@ -711,7 +711,7 @@ namespace DemonsWithin
                     return;
                 int selectedBefore = SelectedCount;
                 if (error == null)
-                    Accept(content, step, latency, dispatch, player);
+                    Accept(content, step, latency, dispatch, player, request.Started);
                 else
                     Reject(step, error, latency, dispatch);
                 bool validated = SelectedCount > selectedBefore;
@@ -925,7 +925,7 @@ namespace DemonsWithin
             };
         }
 
-        private void Accept(string content, int step, int latency, int dispatch, DuelFighter player)
+        private void Accept(string content, int step, int latency, int dispatch, DuelFighter player, double requestedAt)
         {
             Proposal proposal;
             try
@@ -973,7 +973,7 @@ namespace DemonsWithin
             {
                 Id = requestId, Window = requestedWindow.number, Goal = offer.goal, Names = proposal.branches,
                 Branches = moves, Pattern = offer.pattern, ReplayPending = offer.repeatOpener,
-                Requested = request.Started, Expires = fightTime + WindowSeconds
+                Requested = requestedAt, Expires = fightTime + WindowSeconds
             };
             bool defer = plan != null;
             Log(defer ? "queued" : "accepted", step, candidate.Id, candidate.Window, goal: candidate.Goal, branches: candidate.Names,

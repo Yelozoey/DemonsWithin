@@ -1,6 +1,7 @@
 """Restore locally licensed Unity packages with their original asset GUIDs."""
 
 import argparse
+import gzip
 import hashlib
 import json
 from pathlib import Path, PurePosixPath
@@ -46,7 +47,9 @@ def within(path, directory):
 
 def extract_package(package, prefix, scratch):
     entries = {}
-    with tarfile.open(package, "r|gz") as archive:
+    # Unity packages may have gzip extra fields. Let gzip decode the header
+    # before streaming tar entries (tarfile's r|gz parser fails on some Python versions).
+    with gzip.open(package, "rb") as stream, tarfile.open(fileobj=stream, mode="r|") as archive:
         for member in archive:
             key, _, field = member.name.rpartition("/")
             if not member.isfile() or field not in {"pathname", "asset", "asset.meta"}:

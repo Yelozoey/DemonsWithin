@@ -12,11 +12,31 @@ namespace DemonsWithin
         private readonly DuelRecording recording;
         private DuelOpportunity pending;
         private int actionVersion = -1;
+        private int tellIndex;
+        private readonly DuelAlternationModel sequence = new();
         private float radialTravel, lateralTravel;
 
         public DuelOpportunity LastOpportunity { get; private set; }
         public DuelOpportunity Pending => pending;
         public event Action<DuelOpportunity> Completed;
+
+#if UNITY_EDITOR
+        internal int VisibleTells => tellIndex;
+
+        // Evaluate the original opener before either fighter consumes this step's input.
+        internal DuelOpportunity PreviewNext(int step, DuelActionAsset original)
+        {
+            if (pending != null)
+                return null;
+            var probe = new DuelOpportunity
+            {
+                StartStep = step, TellIndex = tellIndex + 1, StartPlayerPhase = FighterPhase.Ready,
+                WindupSeconds = (float)original.StrikeWindow(0).x / original.Rate
+            };
+            sequence.Forecast(probe, Time.fixedDeltaTime);
+            return string.IsNullOrEmpty(probe.SequenceForecast) ? null : probe;
+        }
+#endif
 
         public DuelObservation(OpponentModel model, DuelRecording recording)
         {
@@ -29,6 +49,8 @@ namespace DemonsWithin
             pending = null;
             LastOpportunity = null;
             actionVersion = -1;
+            tellIndex = 0;
+            sequence.Reset();
         }
 
         public void ObserveStep(int step, float delta, DuelFighter player, DuelFighter demon,
@@ -81,10 +103,13 @@ namespace DemonsWithin
                 pending.Status = OpportunityStatus.Interrupted;
             pending.EndStep = step;
             pending.Result = result;
+            // Only available after the exchange. Never an input to that exchange's forecast.
+            pending.RadialMetres = radialTravel;
             if (pending.Status == OpportunityStatus.Eligible)
             {
                 model.Observe(pending.Opener, pending.Distance, pending.Response);
                 model.Responses.Observe(pending);
+                sequence.Observe(pending);
             }
             recording.RecordOpportunity(pending);
             LastOpportunity = pending;
@@ -105,9 +130,11 @@ namespace DemonsWithin
                 status = OpportunityStatus.NoReactionWindow;
 
             radialTravel = lateralTravel = 0f;
+            float remaining = demon.SecondsUntilStrike;
             pending = new DuelOpportunity
             {
                 StartStep = step,
+                TellIndex = ++tellIndex,
                 AttackSegment = demon.ComboLength,
                 StartPlayerPhase = player.Phase,
                 EndStep = -1,
@@ -115,6 +142,7 @@ namespace DemonsWithin
                 Move = move,
                 Clip = move.Motions.Count > 0 && move.Motions[0].Clip != null ? move.Motions[0].Clip.name : move.name,
                 StartMetres = distance,
+                WindupSeconds = float.IsFinite(remaining) ? Mathf.Max(0f, remaining) : 0f,
                 Distance = OpponentModel.Band(distance),
                 Status = status,
                 ResponseStep = -1,
@@ -122,7 +150,10 @@ namespace DemonsWithin
                 Choice = choice
             };
             if (status == OpportunityStatus.Eligible)
-                pending.Prediction = model.Responses.Predict(pending, delta);
+            {
+                pending.Prediction = model.Responses.Predict(pending, delta, out pending.SharedRetreatSteps);
+                sequence.Forecast(pending, delta);
+            }
             if (status == OpportunityStatus.Eligible && player.Phase == FighterPhase.Guard)
                 RecordResponse(step, 0f, DuelResponse.Guard);
         }

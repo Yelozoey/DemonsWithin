@@ -1,0 +1,114 @@
+<!doctype html>
+<html lang="zh-CN">
+<meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1">
+<title>心魔 · 换招收益复盘</title>
+<style>
+*{box-sizing:border-box}body{margin:auto;padding:30px 5vw;max-width:1120px;background:#f4f4ef;color:#173342;font:15px/1.65 "Microsoft YaHei",sans-serif}
+header{border-top:5px solid #173342;padding:18px 0 10px}small{font-weight:bold;letter-spacing:.12em;color:#176257}h1,h2,p{margin:4px 0 12px}h1{font-size:clamp(24px,4vw,35px)}h2{font-size:19px}
+nav,section,article{display:flex;flex-wrap:wrap;gap:12px}nav{margin:12px 0}
+select,button{font:inherit;color:inherit;background:white;border:1px solid #aac1c2;border-radius:5px;padding:7px;max-width:100%}
+button{cursor:pointer;padding:7px 13px}button:hover{background:#e6f2eb}
+section>div,article{background:white;border-radius:8px;padding:16px 20px}section>div{flex:1;min-width:140px}
+b{font-variant-numeric:tabular-nums;font-size:25px;display:block;color:#14675b}.loss{color:#ab3c28}
+#note,footer{color:#47616a;font-size:14px;margin:14px 0}article{border-left:4px solid #187465;display:block;margin:12px 0}
+#cases{width:100%}#exchange{overflow-wrap:anywhere}table{width:100%;border-collapse:collapse;text-align:right;font-variant-numeric:tabular-nums}td,th{border-bottom:1px solid #dbe3df;padding:8px 0}td:first-child,th:first-child{text-align:left}tr:nth-child(2) td{font-weight:bold;background:#edf6f2}
+@media(max-width:590px){body{padding:16px;font-size:14px}section>div{min-width:43%;padding:10px}article{padding:12px}nav{gap:7px}th{font-size:12px}b{font-size:22px}}
+#groups{display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:7px}
+@media(max-width:710px){#groups{grid-template-columns:repeat(2,minmax(0,1fr))}}
+#groups button{text-align:left;background:white;border:1px solid #c6d5d3;padding:10px}
+#groups span{display:block;font-size:13px;color:#506772}#groups button[aria-pressed=true]{border-color:#13796e;background:#deefe8}
+#groups button:disabled{color:#728282;cursor:default}
+#diagnosis{background:#edf5f3;padding:12px;border-radius:6px;font-size:14px}
+</style>
+<header><small>心魔　/　对手建模　·　选招实验</small>
+<h1>猜对玩家反应，换招就能占优吗？</h1>
+<p>每组重跑同一开局，仅在首次满足条件时选择一次。净伤害等于玩家掉血减去心魔掉血，越高对心魔越有利。</p></header>
+<nav>
+<select id="cohort" aria-label="对手"><option value="1">格挡后尝试反击</option><option value="0">只后撤或格挡</option></select>
+<select id="horizon" aria-label="观察时间"><option value="120">120 次更新 · 约 2.4 秒</option><option value="60">60 次更新 · 约 1.2 秒</option></select>
+<select id="policy" aria-label="脚本"><option value="">全部脚本</option></select>
+</nav>
+<section id="stats"></section><p id="note"></p>
+<h2>损益归因</h2><div id="groups"></div>
+<p style="font-size:13px;margin-top:7px">每组只归到一类。点击分类回查局面。命中预测与换招带来的得失分开计算。</p>
+<article>
+<h2>逐局复盘</h2>
+<nav><button id="loss">猜对却吃亏</button><button id="retreat">预测后撤</button><button id="all">全部触发</button></nav>
+<select id="cases" aria-label="选择局面"></select>
+<div id="exchange"><p id="proof"></p><p id="diagnosis"></p>
+<table><thead><tr><th>选招策略</th><th>净伤害</th><th>相对原策略</th></tr></thead><tbody id="scores"></tbody></table></div>
+<p id="empty" hidden>这一筛选条件下没有样本。可切换脚本或选择全部触发。</p>
+</article>
+<footer>预测后撤时用突刺，预测格挡时用延迟攻击。预测是否正确按原策略下观察到的反应判断。固定招也在同一个预测触发点出手，因此这里只检验选哪招，无法单独判断触发时机的价值。<br>每批各 32 种开局与时延组合，分别搭配四种反应脚本。各批编号不同，不能用批间差值估计反击的影响。未触发组按零差值计入总数。结果只适用于这些脚本和观察时长。</footer>
+<script>
+const data=/*DATA*/null, el=id=>document.getElementById(id)
+if(data.length===3)el('cohort').add(new Option('反击 · 延迟扩大到 1～14 步','2'))
+const policies={alternating:'后撤先行',reverse:'格挡先行',flip:'中途反转',random:'随机切换'}
+const names={Guard:'格挡',Retreat:'后撤',Wait:'等待',Delayed:'延迟攻击',Thrust:'突刺',Quick:'快攻',Lucy_Kick_Combo02_1_Root:'连段 02',Lucy_Kick_Combo03_1_Root:'连段 03'}
+const label=x=>names[x]||x, signed=x=>x>0?'+'+x:String(x)
+for(const [key,name] of Object.entries(policies))el('policy').add(new Option(name,key))
+let mode='loss',list=[],key
+const diff=r=>r[key].prediction-r[key].original
+const groupNames={correctLoss:'猜对 · 改亏',incorrectLoss:'猜错 · 改亏',correctWin:'猜对 · 获益',incorrectWin:'猜错 · 获益',correctTie:'猜对 · 持平',incorrectTie:'猜错 · 持平',unchanged:'触发未改招',skipped:'未触发',unscored:'无法判定'}
+function group(r){return r.attribution[el('horizon').value]}
+function show(){
+ const r=list[el('cases').selectedIndex]
+ el('exchange').hidden=!r;el('empty').hidden=!!r
+ if(!r)return
+ el('scores').closest('table').hidden=!r.step
+ if(!r.step){
+  el('proof').textContent='该局没有出现满足实验条件的交手，四组均沿用原策略。'
+  el('diagnosis').textContent='相对收益为零，未将这局计作预测正确或错误。'
+  return
+ }
+ const taken=r.taken.prediction-r.taken.original,dealt=diff(r)+taken
+ const changes=key==='net120'?' 玩家受到的伤害变化 '+signed(dealt)+'，心魔受到的伤害变化 '+signed(taken)+'。':' 短窗口只记录净值，无法拆分双方掉血。'
+ const other=r.forecast==='Retreat'?'delayed':'thrust'
+ const alternative=r[key][other]-r[key].prediction
+ el('diagnosis').textContent=groupNames[group(r)]+'。相对原策略净伤害变化 '+signed(diff(r))+'。'+changes+
+  ' 同一步改用'+(other==='thrust'?'突刺':'延迟攻击')+'，相对预测组选招的净伤害变化 '+signed(alternative)+'。'
+ el('proof').textContent='依据第 '+r.evidence.join('、')+' 步起手的历史，在第 '+r.step+' 步预测'+label(r.forecast)+'。原策略下玩家实际反应为'+label(r.response)+'。'
+ el('scores').replaceChildren()
+ for(const [arm,title] of [['original','原策略 · '+label(r.original)],['prediction','按预测 · '+label(r.selected)],['thrust','固定突刺'],['delayed','固定延迟攻击']]){
+ const tr=el('scores').insertRow(),value=r[key][arm],gap=value-r[key].original
+ tr.insertCell().textContent=title;tr.insertCell().textContent=value
+ const d=tr.insertCell();d.textContent=signed(gap);if(gap<0)d.className='loss'
+ }
+}
+function update(){
+ const cohort=data[el('cohort').value],filter=el('policy').value
+ key='net'+el('horizon').value
+ const rows=cohort.rows.filter(r=>!filter||filter===r.policy),active=rows.filter(r=>r.step)
+ const gain=arm=>rows.reduce((n,r)=>n+r[key][arm]-r[key].original,0)
+ el('stats').replaceChildren()
+ for(const [title,value] of [['触发组 / 总组数',active.length+' / '+rows.length],['按预测 · 累计变化',gain('prediction')],['固定突刺 · 累计变化',gain('thrust')],['固定延迟 · 累计变化',gain('delayed')]]){
+ const box=document.createElement('div'),n=document.createElement('b')
+ box.textContent=title;n.textContent=signed(value);if(value<0)n.className='loss';box.append(n);el('stats').append(box)
+ }
+ const better=rows.filter(r=>diff(r)>0).length,worse=rows.filter(r=>diff(r)<0).length
+ el('note').textContent='相对原策略，按预测选招有 '+better+' 组占优，'+worse+' 组吃亏，'+(rows.length-better-worse)+' 组持平。与同一时点固定突刺相比，累计净伤害变化为 '+signed(gain('prediction')-gain('thrust'))+'。'
+ const freq=cohort['sameFrequency'+el('horizon').value]
+ const gap=filter?freq.byPolicy[filter].difference:freq.difference
+ el('note').textContent+=' 保留每类脚本的突刺和延迟攻击次数，随机分配到各次触发时，预测选招比随机分配的平均值'+(Math.abs(gap)<.001?'没有变化':(gap>0?'多 ':'少 ')+Math.abs(gap).toFixed(1)+' 点')+'。'
+ el('groups').replaceChildren()
+ for(const [kind,name] of Object.entries(groupNames)){
+  const matches=rows.filter(r=>group(r)===kind)
+  if(kind==='unscored'&&!matches.length)continue
+  const btn=document.createElement('button'),desc=document.createElement('span')
+  btn.textContent=name+'　'+matches.length
+  const net=matches.reduce((n,r)=>n+diff(r),0)
+  desc.textContent='累计 '+signed(net)+' 点'
+  btn.append(desc);btn.disabled=!matches.length;btn.dataset.kind=kind
+  btn.setAttribute('aria-pressed',String(kind===mode||kind==='correctLoss'&&mode==='loss'))
+  btn.onclick=()=>{mode=kind;update()};el('groups').append(btn)
+ }
+ list=rows.filter(r=>mode==='all'?r.step:mode==='retreat'?r.forecast==='Retreat':group(r)===(mode==='loss'?'correctLoss':mode)).sort((a,b)=>diff(a)-diff(b))
+ for(const id of ['all','retreat','loss'])el(id).style.backgroundColor=id===mode?'#cae6de':'white'
+ el('cases').replaceChildren(...list.map(r=>new Option(policies[r.policy]+' · '+r.variant+' 号　'+(r.step?'预测'+label(r.forecast):'未触发')+'　'+signed(diff(r)))))
+ el('cases').disabled=!list.length;show()
+}
+for(const id of ['all','retreat','loss'])el(id).onclick=()=>{mode=id;update()}
+for(const id of ['cohort','policy','horizon'])el(id).onchange=update
+el('cases').onchange=show;update()
+</script>
+</html>

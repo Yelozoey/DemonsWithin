@@ -29,6 +29,12 @@ powershell -NoProfile -ExecutionPolicy Bypass -File .\Tools\Setup-Development.ps
 
 Ollama 通过本机 `127.0.0.1:11434` 提供 `qwen2.5:1.5b`。脚本检查服务和模型，需要时运行 `ollama pull qwen2.5:1.5b`。只配置工程资源时可传 `-SkipUnity -SkipOllama`，仅需要跳过某一项时单独传对应开关。项目的 LLM 策略使用 JSON Schema、3 秒超时和本地行为树兜底。[Ollama 模型页](https://ollama.com/library/qwen2.5:1.5b)
 
+### 依赖缓存与编辑器复测
+
+如果 UniVRM 或 YooAsset 的 Git 下载受阻，另有一份可信且锁定版本相同的本机工程，可在**新克隆首次打开前**运行 `./Tools/Stage-DuelGitPackages.ps1 -SourceProject "旧工程根目录"`。脚本对照两份锁文件的版本和提交号，检查缓存包的名称和版本，再将三份包复制到新工程的 Packages。缓存内容来自本机，未经远端逐文件验证。只用于本地复现，保留原仓库的 Git 依赖，勿提交嵌入的包或本地锁文件变化。其他 Unity 注册表包仍可能需要网络。
+
+[训练与血月场景批量复测、交互复盘及模型对照](Tools/DuelTelemetry.md) · [一页面试案例](Docs/DuelCase.md)
+
 ### 给 Agent 的执行入口
 
 > 当前目录是刚克隆的 DemonsWithin。请按本 README 运行 `Tools/Setup-Development.ps1 -OpenUnity`，优先使用「下载」或我提供的素材目录。遇到缺文件或 Unity 激活时，请告诉我具体缺哪个文件或需要哪一步。等待 Unity 完成首轮导入，确认 Console 没有编译错误，打开 `Assets/DemonsWithin/Scenes/MainMenu.unity`，检查训练和血月对战入口，再确认 `http://127.0.0.1:11434/api/tags` 列出 `qwen2.5:1.5b`。
@@ -48,6 +54,7 @@ Ollama 通过本机 `127.0.0.1:11434` 提供 `qwen2.5:1.5b`。脚本检查服务
 
 Web 界面内置的 `DuelWebFont` 由 Noto Sans SC 转为静态常规字重并重新命名。[字体来源](https://github.com/google/fonts/tree/main/ofl/notosanssc) · [SIL OFL 1.1](Docs/Licenses/NotoSansSC-OFL.txt)
 
+- [长期开发路线图与一周交付计划](Docs/Roadmap.md)
 - [开发文档](Docs/Development.md)
 - [开发经验](Docs/DevelopmentLessons.md)
 - [LLM 策略配置](Docs/LlmTactics.md)

@@ -245,6 +245,8 @@ namespace DemonsWithin
                 rig.SetLocked(!rig.LockRequested);
             if (Pressed("Details"))
                 showDetails = !showDetails;
+            if (!comboTraining && !cameraSettingsOpen && Keyboard.current?.f6Key.wasPressedThisFrame == true)
+                showTree = !showTree;
             if (!comboTraining && Pressed("Adaptation"))
             {
                 opponent.CycleMode(combatStep);
@@ -422,6 +424,8 @@ namespace DemonsWithin
             bool sprint = ShouldSprint(movement, blocking, running);
             DuelGait gait = sprint ? DuelGait.Sprint : walking ? DuelGait.Walk : DuelGait.Run;
             var intent = comboTraining ? default : opponent.Decide(player, delta, combatStep);
+            var decision = !comboTraining && !IsSpectating && opponent.TraceEnabled
+                ? opponent.TraceSelection(intent) : null;
             bool targeted = rig.LockRequested && (!sprint || action != DuelAction.None || player.Move != null);
             var leftIntent = IsSpectating ? leftOpponent.Decide(demon, delta, combatStep) : default;
             bool rightFirst = IsSpectating && (combatStep & 1) == 0;
@@ -448,6 +452,13 @@ namespace DemonsWithin
                 demonConsumed = StepBot(demon, player, intent, delta);
             }
             var behavior = opponent.RecordStep(intent, demonBeforeAction, demonConsumed, combatStep, out var selection);
+            if (decision != null)
+            {
+                decision.started = demon.ActionVersion != demonBeforeAction && demon.CurrentAction != null;
+                decision.input = movement;
+                decision.press = action.ToString();
+                decision.blocking = blocking;
+            }
             if (selection.branchState != null)
             {
                 recording.RecordBehavior(selection);
@@ -497,6 +508,8 @@ namespace DemonsWithin
             else if (demonVersion != demon.ActionVersion || Finished)
                 observation.Close(combatStep, StrikeResult.None, interrupted: true);
             opponent.ObserveTacticalStep(player, combatStep, delta);
+            if (decision != null)
+                recording.Trace(decision, player, demon, demonConsumed, delta);
             if (IsSpectating)
             {
                 CloseSpectatorStep(delta, playerStrike, playerStrikeVersion);
@@ -581,6 +594,11 @@ namespace DemonsWithin
             opponent.ResetOpponent();
             opponent.Tactics.Reset(combatStep);
             recording.Reset(roundRules.Version);
+#if UNITY_EDITOR || UNITY_STANDALONE
+            opponent.TraceEnabled = !comboTraining && !IsSpectating &&
+                (Environment.GetEnvironmentVariable("DEMONS_DECISION_TRACE") == "1" ||
+                 Array.IndexOf(Environment.GetCommandLineArgs(), "-duelTrace") >= 0);
+#endif
             observation.Reset();
             ResetLearningReadout();
             ResetSpectator();

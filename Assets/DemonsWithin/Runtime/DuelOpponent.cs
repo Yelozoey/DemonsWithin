@@ -109,6 +109,20 @@ namespace DemonsWithin
         public DuelBehaviorTree BehaviorTree => behaviorTree;
         public float CooldownRemaining => wait;
         public int ActiveNode { get; private set; } = -1;
+        internal bool TraceEnabled;
+        internal DuelRecording.Decision Decision;
+        internal struct TreeView
+        {
+            public int Step;
+            public float Distance, Wait;
+            public bool Ready, Threat, CanReact, InRange, Started, Consumed;
+            public DuelTacticMove Candidate, Intent;
+            public string GuardAdjustment;
+        }
+
+        internal TreeView LiveTree;
+        internal System.Collections.Generic.IReadOnlyList<DuelBehaviorNode> TreeNodes =>
+            behaviorTree != null ? behaviorTree.Nodes : FallbackNodes;
 
         private void Awake()
         {
@@ -158,6 +172,8 @@ namespace DemonsWithin
 
         public void ResetOpponent()
         {
+            LiveTree = default;
+            Decision = null;
             attackCount = nextGroundStyle = nextAirStyle = evasions = reads = 0;
             lastReactedVersion = -1;
             avoidedBetweenAttacks = false;
@@ -175,6 +191,10 @@ namespace DemonsWithin
             Model.Reset();
         }
 
+#if UNITY_EDITOR
+        internal DuelTacticMove? ExperimentMove;
+        internal Func<int, DuelActionAsset, DuelActionAsset, DuelActionAsset, DuelTacticMove?> ExperimentChoice;
+#endif
         internal OpponentIntent Decide(DuelFighter player, float delta, int step)
         {
             pendingChoice = default;
@@ -196,8 +216,30 @@ namespace DemonsWithin
 
             DuelDistance band = OpponentModel.Band(distance);
             bool threat = Incoming(player, distance, out float untilHit);
+            LiveTree = new TreeView { Step = step, Distance = distance, Wait = wait, Threat = threat, Ready = ready };
+            if (TraceEnabled)
+            {
+                var retreatSample = Model.RetreatAt(band);
+                var earlySample = Model.EarlyParryAt(band);
+                Decision = new DuelRecording.Decision
+                {
+                    step = step, mode = ModeName, distance = distance, ready = ready, threat = threat,
+                    wait = wait, footwork = footworkCooldown, pressure = retreatPressure,
+                    hitIn = float.IsFinite(untilHit) ? untilHit : -1f, eligible = Model.EligibleCount,
+                    retreatP = retreatSample.Probability, retreatN = retreatSample.Evidence,
+                    parryP = earlySample.Probability, parryN = earlySample.Evidence,
+                    player = new DuelRecording.Body(player), demon = new DuelRecording.Body(fighter)
+                };
+            }
+#if UNITY_EDITOR
+            if (ExperimentMove is DuelTacticMove forced)
+                return ForMove(forced, player, distance, threat, untilHit);
+#endif
             bool imminent = threat && untilHit <= .15f;
             bool canReact = fighter.CanAct || fighter.Move?.CanCancelRecovery(fighter.ActionFrame) == true;
+            LiveTree.CanReact = canReact;
+            if (TraceEnabled)
+                Decision.canReact = canReact;
             if (fighter.Phase is FighterPhase.Stagger or FighterPhase.Broken or FighterPhase.Down or FighterPhase.Dodge ||
                 armedRoute.Move == DuelTacticMove.AirChain && !fighter.IsAirborne &&
                 fighter.Move?.Space != ActionSpace.GroundLaunch ||
@@ -239,6 +281,8 @@ namespace DemonsWithin
                 return branch;
 
             var baseline = Baseline(distance, player);
+            if (TraceEnabled)
+                Decision.baseline = baseline.Move.ToString();
             var attack = baseline;
             OpponentTactic source = OpponentTactic.Baseline;
             bool baselineProbe = IsProbeTurn;
@@ -357,7 +401,12 @@ namespace DemonsWithin
                 var delayed = Attack(DuelTacticMove.DelayedStrike);
                 var thrust = Attack(DuelTacticMove.Thrust);
                 if (guard && CanStrike(delayed, distance) && attack.Move is DuelTacticMove.FastStrike or DuelTacticMove.Thrust)
+                {
                     attack = delayed;
+                    LiveTree.GuardAdjustment = player.Phase == FighterPhase.Guard ? "currentGuard" : "recentGuard";
+                    if (TraceEnabled)
+                        Decision.guardAdjustment = LiveTree.GuardAdjustment;
+                }
                 else if (!Tactics.HasRecentGuard(band) && retreat.Weight > early.Weight && CanStrike(thrust, distance) &&
                     (attack.Move != DuelTacticMove.GroundChain || !CanStrike(attack, distance)))
                 {
@@ -387,6 +436,15 @@ namespace DemonsWithin
                         : new OpponentIntent(DuelTacticMove.Circle, Side, gait: DuelGait.Run);
             }
 
+            LiveTree.Candidate = attack.Move;
+            LiveTree.InRange = CanStrike(attack, distance);
+            if (TraceEnabled)
+            {
+                Decision.candidate = attack.Move.ToString();
+                Decision.inRange = LiveTree.InRange;
+                Decision.tactic = source.ToString();
+                Decision.probe = baselineProbe;
+            }
             for (int index = 0; index < nodes.Count; index++)
             {
                 DuelBehaviorNode node = nodes[index];
@@ -405,7 +463,7 @@ namespace DemonsWithin
                     case DuelBehavior.FinishCommitted when !ready:
                         state = DuelNodeState.Running;
                         break;
-                    case DuelBehavior.Approach when ready && !CanStrike(attack, distance):
+                    case DuelBehavior.Approach when ready && !LiveTree.InRange:
                         intent = Approach(distance, threat, Mathf.Clamp01(node.MoveInput), !spectating || backingAway);
                         state = DuelNodeState.Running;
                         break;
@@ -413,7 +471,23 @@ namespace DemonsWithin
                         intent = RecoverSpacing(distance, threat, node);
                         state = DuelNodeState.Running;
                         break;
-                    case DuelBehavior.Strike when ready && wait <= 0f && CanStrike(attack, distance):
+                    case DuelBehavior.Strike when ready && wait <= 0f && LiveTree.InRange:
+#if UNITY_EDITOR
+                        if (ExperimentChoice != null && !llmMode && !threat && !fighter.IsAirborne &&
+                            player.CanAct && player.Phase == FighterPhase.Ready && !player.IsAirborne)
+                        {
+                            var chase = Attack(DuelTacticMove.Thrust);
+                            var slow = Attack(DuelTacticMove.DelayedStrike);
+                            if (CanStrike(chase, distance) && CanStrike(slow, distance))
+                            {
+                                var pick = ExperimentChoice(step, AttackAsset(attack), AttackAsset(chase), AttackAsset(slow));
+                                if (pick == DuelTacticMove.Thrust)
+                                    attack = chase;
+                                else if (pick == DuelTacticMove.DelayedStrike)
+                                    attack = slow;
+                            }
+                        }
+#endif
                         RegisterAttack(attack, baseline, source, band, baselineProbe, node);
                         intent = attack;
                         state = DuelNodeState.Success;
@@ -427,6 +501,37 @@ namespace DemonsWithin
                 return intent;
             }
             return default;
+        }
+
+        internal DuelRecording.Decision TraceSelection(OpponentIntent intent)
+        {
+            var d = Decision;
+            var nodes = behaviorTree != null ? behaviorTree.Nodes : FallbackNodes;
+            d.nodes = new string[nodes.Count];
+            d.states = new string[nodes.Count];
+            for (int i = 0; i < nodes.Count; i++)
+            {
+                d.nodes[i] = nodes[i].Type.ToString();
+                d.states[i] = nodes[i].Enabled ? trace[i].ToString() : "Disabled";
+            }
+            d.active = ActiveNode;
+            d.move = intent.Move.ToString();
+            d.action = intent.Action.ToString();
+            d.gait = intent.Gait.ToString();
+            d.steering = intent.Movement;
+            d.intentPlan = intent.PlanId;
+            d.branch = intent.PlanTactic;
+            if (llmMode)
+            {
+                d.pending = Tactics.IsRequestPending;
+                d.plan = Tactics.ActivePlanId;
+                d.planTime = Tactics.StrategyRemaining;
+                d.windowTime = Tactics.ObservationRemaining;
+                d.goal = Tactics.StrategyGoal;
+                d.pause = Tactics.PauseReason;
+                d.branches = Tactics.StrategyBranches == null ? null : (string[])Tactics.StrategyBranches.Clone();
+            }
+            return d;
         }
 
         private void RegisterAttack(OpponentIntent attack, OpponentIntent baseline, OpponentTactic source,
@@ -568,6 +673,9 @@ namespace DemonsWithin
         {
             selection = default;
             bool startedAction = fighter.ActionVersion != priorVersion && fighter.CurrentAction != null;
+            LiveTree.Intent = intent.Move;
+            LiveTree.Started = startedAction;
+            LiveTree.Consumed = consumed;
             if (intent.BranchTarget != null && (consumed || startedAction))
             {
                 pendingBranch = intent;

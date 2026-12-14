@@ -1,0 +1,101 @@
+<!doctype html>
+<html lang="zh-CN"><meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>心魔 · 决策复盘</title>
+<style>
+:root{color-scheme:dark;--ink:#f4efdf;--muted:#bbbcb7;--line:#404243;--gold:#eab876;--jade:#8ed5c1}
+*{box-sizing:border-box}body{margin:auto;max-width:1080px;padding:30px 26px 45px;background:#121619;color:var(--ink);font:15px/1.6 system-ui,"Microsoft Yahei",sans-serif;font-variant-numeric:tabular-nums}
+header,section{border-top:1px solid var(--line);padding:18px 0}header{border-top:3px solid var(--gold);display:flex;align-items:center;justify-content:space-between}
+h1,h2,p{margin:0 0 8px}h1,h2{font-family:Georgia,"SimSun",serif;letter-spacing:.04em}h2{font-size:22px}h1{font-size:29px;margin:0}
+p,small{color:var(--muted)}small{font-size:13px}em{color:var(--gold);font-style:normal;margin-right:12px}
+nav,.columns{display:grid;gap:10px;margin:14px 0}nav{grid-template-columns:repeat(4,1fr)}.columns{grid-template-columns:1fr 1fr}
+button,article{border:1px solid var(--line);background:#1c2124;border-radius:6px;padding:11px 15px;text-align:left;color:inherit;font:inherit}
+button{cursor:pointer}button:hover,button[aria-pressed=true]{border-color:var(--gold);background:#332b23}button[aria-pressed=true] strong{color:var(--gold)}
+strong,b{color:var(--jade)}strong,small{display:block}article{overflow-wrap:anywhere}article div{margin-top:4px}
+input{width:100%;accent-color:var(--gold);cursor:pointer;margin:12px 0}label{display:flex;justify-content:space-between}
+#arms{grid-template-columns:repeat(3,1fr)}.rail{height:6px;background:#42484c;border-radius:3px;margin:12px 0}.rail div{height:100%;background:var(--jade);border-radius:3px}
+#detail{border-left:3px solid var(--jade);padding:5px 12px;margin:8px 0 14px}output{color:var(--gold)}
+@media(max-width:650px){body{padding:14px;font-size:14px}nav{grid-template-columns:1fr 1fr}.columns{grid-template-columns:1fr}button,article{padding:9px}header{display:block}#arms{gap:5px}h2{font-size:19px}}
+</style>
+<header><h1>心魔　<span style="color:var(--gold)">决策复盘</span></h1><small>血月竞技场　 /　编辑器受控实验</small></header>
+<section>
+<h2><em>01</em>从后撤到格挡</h2>
+<p>选择一次起手，查看当时的预测与事后结果。每次复位至近距，第三次使用固定模型回复。</p>
+<nav id="history" aria-label="按战斗步选择交手"></nav>
+<div class="columns">
+<article><strong id="why"></strong><div id="prior"></div><div id="observed"></div><small id="clip"></small></article>
+<article><strong id="goal"></strong><div id="options"></div><div id="choice"></div><small id="evidence"></small></article>
+</div>
+<small>来源　switch.json · window-Retreat.json　　起手步可与原始交手记录逐项核对。</small>
+</section>
+<section>
+<h2><em>02</em>同一时刻，三种选择</h2>
+<p id="setup"></p>
+<label for="tick">分叉后的固定更新 <output id="counter"></output></label>
+<input type="range" min="0" id="tick" aria-label="分叉后更新次数">
+<nav id="arms" aria-label="选择分支"></nav>
+<div id="detail" aria-live="polite"></div>
+<small>来源　replay.json · branches.json　　横条表示双方距离。命中停顿会使战斗步落后于固定更新次数。单条输入不代表平均收益。</small>
+</section>
+<script>
+const data=/*DATA*/null;
+const $=id=>document.getElementById(id), set=(id,value)=>$(id).textContent=value;
+const names={Guard:'格挡',Retreat:'后撤',Hit:'命中',Guarded:'被格挡',Dodge:'闪避',Windup:'起手',Active:'生效',Ready:'可行动',Recovery:'收招',Parry:'弹反',Stagger:'硬直',Slide:'滑步',Chase:'追击',None:'等待'};
+const cn=x=>names[x]||x;
+function element(type,value,parent){const item=document.createElement(type);item.textContent=value;parent.append(item);return item}
+function press(group,index){[...$(group).children].forEach((item,i)=>item.setAttribute('aria-pressed',String(i===index)))}
+data.actions.forEach((item,i)=>{
+ const button=element('button','',$('history'));
+ element('strong','第 '+item.startStep+' 步',button);
+ element('span','延迟击 → '+cn(item.response),button);
+ button.onclick=()=>showAction(i);
+});
+function showAction(i){
+ press('history',i);
+ const a=data.actions[i],p=a.prediction;
+ set('why',p.state==='ready'?'起手前预测 · '+cn(p.response)+' '+Math.round(p.probability*100)+'%':p.state==='recheck'?'反例后暂停预测':'观察中 · 样本不足');
+ set('prior','已有 '+p.samples+' 条同情境记录　 /　距离 '+a.startMetres.toFixed(2)+' 米');
+ set('observed','第 '+a.responseStep+' 步'+cn(a.response)+'，第 '+a.endStep+' 步'+cn(a.result));
+ set('clip',a.clip+' · '+(a.planId?'计划 '+a.planId:'本地执行'));
+ const events=data.events.filter(e=>e.step===a.endStep);
+ const confirmation=events.find(e=>e.kind==='pattern_confirmed');
+ if(a.planId){
+  const offer=data.choices.find(g=>g.goal===data.selected.goal);
+  set('goal','追击候选 · 证据步 '+offer.evidence.join('、'));
+  set('options',offer.branches.join(' / '));
+  set('choice','选中 '+data.selected.branches.join(' → '));
+  set('evidence','实际重复原起手 '+a.planTactic+(events.some(e=>e.kind==='ended')?'，反例出现后撤销计划。':''));
+ }else{
+  set('goal',confirmation?'本地主动复查':'建立后撤样本');
+  set('options',confirmation?'原选 '+a.baselineAttack+' → 实际 '+a.chosenAttack:'脚本固定起手，未请求模型。');
+  set('choice',confirmation?'确认变化的证据步 '+confirmation.evidence.join('、'):'本次交手结束后才可计入后续预测。');
+  set('evidence',confirmation?'计划号 0，未沿用旧追击。':'证据步 '+a.startStep);
+ }
+}
+showAction(data.actions.findIndex(a=>a.planId));
+const t=data.trial,slider=$('tick'),length=t.branches[0].frames.length;
+slider.max=length;slider.value=length;
+function distance(f){const a=f.player.position,b=f.demon.position;return Math.hypot(a.x-b.x,a.z-b.z)}
+set('setup','独立的固定模式实验。从第 '+t.prefixTicks+' 次更新末的 '+distance(t.before).toFixed(2)+' 米处分叉。滑步一次，或追击、等待 '+t.interventionTicks+' 次更新，随后恢复本地控制。玩家输入相同。');
+let selected=1;
+const panels=t.branches.map((b,i)=>{
+ const button=element('button','',$('arms'));element('strong',cn(b.choice),button);
+ const text=element('span','',button),bar=element('div','',button);bar.className='rail';
+ const fill=element('div','',bar),loss=element('small','',button);
+ button.onclick=()=>{selected=i;render()};
+ return {text,fill,loss};
+});
+function render(){
+ const n=Number(slider.value);
+ set('counter',n+' / '+length+'　'+(n*data.delta).toFixed(2)+' 秒');
+ press('arms',selected);
+ t.branches.forEach((b,i)=>{
+  const frame=n?b.frames[n-1]:t.before,metres=distance(frame),ui=panels[i];
+  ui.text.textContent=metres.toFixed(2)+' 米';
+  ui.fill.style.width=Math.min(100,metres/distance(t.before)*100)+'%';
+  ui.loss.textContent='玩家损血 '+(t.before.player.health-frame.player.health);
+  if(i===selected)set('detail',cn(b.choice)+'　·　第 '+frame.step+' 战斗步　 /　心魔 '+cn(frame.demon.phase)+'　生命 '+frame.demon.health+'　 /　玩家 '+cn(frame.player.phase)+'　生命 '+frame.player.health);
+ });
+}
+slider.oninput=render;render();
+</script></html>

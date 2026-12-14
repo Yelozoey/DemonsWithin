@@ -1,0 +1,70 @@
+<!doctype html>
+<html lang="zh-CN">
+<meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1">
+<title>心魔 · 连续交手复盘</title>
+<style>
+:root{color-scheme:dark;--gold:#edc28b;--mint:#82d6bf;--border:#394344}
+*{box-sizing:border-box}body{max-width:1100px;margin:auto;background:#11181b;color:#f0eee5;font:15px/1.65 system-ui,"Microsoft Yahei";padding:32px;font-variant-numeric:tabular-nums}
+h1,h2{font-family:SimSun,serif;letter-spacing:.05em;margin:12px 0}h1{border-top:3px solid var(--gold);padding-top:18px;font-size:30px}h2{font-size:21px}
+p,small{color:#b8c6c8}label{display:inline-block;margin:8px 10px 8px 0}
+select,button{padding:8px 11px;font:inherit;color:inherit;background:#20292e;border:1px solid var(--border);border-radius:5px;cursor:pointer}
+button:hover,button[aria-pressed=true]{background:#382f25;border-color:var(--gold)}
+#numbers{display:grid;grid-template-columns:repeat(4,1fr);gap:9px;margin:12px 0}
+article,aside{background:#1d2528;padding:15px;border-radius:6px}strong{font-size:24px;display:block;color:var(--mint)}
+section{border-top:1px solid var(--border);margin-top:24px;padding-top:6px}
+nav{display:flex;flex-wrap:wrap;gap:7px}button small{display:block}aside{margin:15px 0;border-left:3px solid var(--gold);overflow-wrap:anywhere}b{color:var(--gold)}.hit{color:var(--mint)}.error{color:#ffb09e}
+#proof button{padding:3px 8px;margin:6px 6px 0 0}
+@media(max-width:640px){body{padding:15px}#numbers{grid-template-columns:1fr 1fr}select{max-width:100%}label{display:block}h1{font-size:24px}}
+</style>
+<h1>心魔　·　连续交手复盘</h1>
+<p>在招式起手时预测玩家是否后撤。切换脚本查看各组成绩，选择战斗步核对当时可用的证据。</p>
+<label>对战组　<select id="group"></select></label>
+<div id="numbers"></div>
+<small id="note"></small>
+<section>
+<h2>逐次交手</h2>
+<label>输入序号　<select id="round"></select></label>
+<p>按钮显示起手步和真实反应。绿色表示预测对后撤，红色表示误报，弱提示不算命中。</p>
+<nav id="timeline"></nav>
+<aside aria-live="polite"><b id="title"></b><div id="judgment"></div><div id="proof"></div><div id="result"></div></aside>
+</section>
+<small>只统计有应对机会的交手。基线按起手、动画和距离严格匹配。后撤达到 0.28 米才计入，短起手可能不足以完成位移。每段输入独立重置，脚本不代表真人样本。</small>
+<script>
+const data=/*REPORT*/null;
+const $=id=>document.getElementById(id);
+const words={fixed:'固定',adaptive:'自适应',retreat:'后撤',guard:'格挡',still:'静止',alternating:'交替',switch:'后撤转格挡',strafe:'横移',Retreat:'后撤',Guard:'格挡',Wait:'等待',Strafe:'横移',Approach:'接近',Near:'近距',Mid:'中距',Far:'远距'};
+Object.assign(words,{continuous:'原脚本',holdout:'留出',sweep:'扩展',audit:'独立复测',stop:'后撤转静止'});
+const label=s=>words[s]||s;
+function elem(parent,tag,text){const e=document.createElement(tag);e.textContent=text;parent.append(e);return e}
+const ready=p=>p.state==='ready'&&p.response==='Retreat';
+const describe=p=>p.state==='tentative'?'后撤弱提示':p.state==='ready'?label(p.response):p.state==='recheck'?'复查':'观察中';
+const groups=Object.keys(data.totals);
+for(const k of groups)elem($('group'),'option',k.split('-').map(label).join(' / ')).value=k;
+function group(){
+ const key=$('group').value,c=data.totals[key],box=$('numbers');box.replaceChildren();
+ for(const [name,value] of [['有效交手',c.eligible],['实际后撤',c.retreats],['严格匹配 → 新命中',c.strictHits+' → '+c.hits],['原误报 → 新误报',c.strictFalse+' → '+c.false]]){
+ const a=elem(box,'article','');elem(a,'small',name);elem(a,'strong',value)}
+ $('note').textContent='后撤漏报 '+c.missed+' 次。弱提示中实际后撤 '+c.tentativeHits+' 次，其他反应 '+c.tentativeFalse+' 次。启用静止撤销前，命中 '+c.priorHits+' 次、误报 '+c.priorFalse+' 次。';
+ const select=$('round');select.replaceChildren();
+ const keys=Object.keys(data.rounds).filter(k=>k.slice(0,k.lastIndexOf('-'))===key);
+ for(const k of keys)elem(select,'option',k.split('-').pop()+'　·　'+data.rounds[k].trace.length+' 次交手').value=k;
+ select.value=keys.find(k=>data.rounds[k].counts.hits>0)||keys[0];round();
+}
+function round(){
+ const trace=data.rounds[$('round').value].trace,nav=$('timeline');nav.replaceChildren();
+ function show(o){
+  [...nav.children].forEach((b,i)=>b.setAttribute('aria-pressed',String(trace[i]===o)));
+  $('title').textContent='第 '+o.step+' 步　'+label(o.range)+'　'+o.clip;
+  $('judgment').textContent='起手时距生效 '+(o.windup==null?'未知':Math.round(o.windup*1000)+' 毫秒')+'　 /　原预测 '+describe(o.strict)+'　 /　新预测 '+describe(o.forecast);
+  const proof=$('proof');proof.replaceChildren();
+  if(o.forecast.basis==='rangeWindup'){
+   proof.textContent='同距离段，点击回看证据';
+   for(const step of o.forecast.evidence){const item=trace.find(r=>r.step===step);if(item)elem(proof,'button','第 '+step+' 步').onclick=()=>show(item)}
+  }else proof.textContent='严格匹配的历史记录 '+o.strict.samples+' 条';
+  $('result').textContent='事后核对　'+label(o.actual)+(o.radialAfter==null?'':'　 /　判定前径向位移 '+o.radialAfter.toFixed(2)+' 米')+(o.inactiveReset?'　 /　连续静止，撤销该距离段后撤证据。':'')+(o.priorReady&&!ready(o.forecast)?'　 /　撤销前规则会预测后撤。':'');
+ }
+ for(const o of trace){const b=elem(nav,'button',o.step);elem(b,'small',label(o.actual));b.onclick=()=>show(o);if(ready(o.forecast))b.className=o.actual==='Retreat'?'hit':'error'}
+ if(trace.length)show(trace.find(o=>ready(o.forecast))||trace[0]);else for(const id of ['title','judgment','proof','result'])$(id).textContent='';
+}
+$('group').onchange=group;$('round').onchange=round;group();
+</script></html>

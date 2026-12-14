@@ -1,0 +1,206 @@
+<!DOCTYPE html>
+<html lang="zh-CN"><meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>心魔 · 战术评估与失败案例</title>
+<style>
+*{box-sizing:border-box}body{margin:0;background:#f1f3f6;font:14px/1.55 "Microsoft YaHei UI",sans-serif;color:#193247;font-variant-numeric:tabular-nums}
+main{max-width:1230px;margin:auto;padding:24px 3vw 36px}header,nav,.row,.tools{display:flex;gap:10px;align-items:center;flex-wrap:wrap}header,.row{justify-content:space-between}
+h1,h2,h3,p{margin:0}h1{font-size:24px}h1 span,.green{color:#09786e}h2{font-size:17px}h3{font-size:15px}
+button,select,input{font:inherit;padding:7px 12px;border:1px solid #c8d3de;color:inherit;background:white;border-radius:7px;max-width:100%;cursor:pointer}
+button:hover{border-color:#009886}button:disabled{opacity:.58;cursor:default}nav{gap:3px;border-radius:9px;background:#e1e7ec;padding:4px}
+nav button{border:none;background:none}nav button.on,.primary{background:#146f69;color:white}input[type=range]{padding:0;accent-color:#208a7e;min-width:80px}
+article,.hero,.note,details{background:white;border:1px solid #dbe3e9;border-radius:12px;padding:18px;min-width:0;margin-top:14px;overflow-wrap:anywhere}
+.note{background:#e1f3ef;color:#195a56;border-color:#bfe2d9;padding:11px 15px}.warn{background:#fff2dc;color:#8c4b1b;border-color:#efd4ad}
+.sub,small,footer{font-size:13px;color:#63778c}.sub{margin-top:8px}footer{margin-top:18px}article .row+div{margin-top:9px}
+.hero{background:#142b43;color:white;border:0}.hero small{color:#bed0dc}.hero input[type=range]{display:block;width:100%;margin:3px 0 15px;accent-color:#78dfcc}
+.hero button,.hero input[type=number],.hero select{color:#edf4ff;background:#213d59;border-color:#41617a}.hero .primary{background:#15776b}
+.hero h2{font-size:21px;color:#89e4d4}#seekN{width:84px}canvas{display:block;width:100%;height:68px;cursor:pointer}
+.grid,.stats{display:grid;gap:12px;grid-template-columns:1fr 1fr}.stats{grid-template-columns:repeat(4,1fr);margin-top:14px}
+.stats button,.stat{background:white;border:1px solid #dbe3e9;border-radius:10px;padding:12px 15px;text-align:left;color:#476175}
+.stats button:hover{border-color:#16786e}.stats button.sel{border-color:#16786e;box-shadow:inset 0 0 0 1px #16786e}
+.stats b{display:block;color:#166d67;font-size:22px}.stat b{font-size:21px}.tag{background:#dcf3ed;color:#0d695d;border-radius:5px;padding:3px 9px;font-size:12px}
+#sideB .tag{background:#ffeedb;color:#8f4b1b}
+.line{display:flex;justify-content:space-between;gap:10px;align-items:center;padding:8px;border-bottom:1px solid #edf1f4}
+.line b{text-align:right;font-weight:500}.line span{color:#64778b;flex-shrink:0}.diff{background:#fff2de}.line:last-child{border-bottom:none}
+summary{cursor:pointer}pre{white-space:pre-wrap;max-height:400px;overflow:auto;font:13px/1.5 Consolas,monospace}
+table{border-collapse:collapse;width:100%;font-size:14px;text-align:right}td,th{padding:8px;border-bottom:1px solid #e3e9ed}th{font-weight:500;color:#63768a}td:first-child,th:first-child{text-align:left}
+.scroller{overflow:auto;max-height:440px}theAD th{background:white;position:sticky;top:0}td button{padding:3px 8px}
+[hidden]{display:none!important}
+@media(max-width:750px){main{padding:14px}header{gap:14px}nav{width:100%}nav button{flex:1;padding:7px 2px}.grid{display:block}.stats{grid-template-columns:1fr 1fr;gap:7px}.stats button,.stat{padding:9px 10px}article,.hero,details{padding:12px}button,select{padding:6px 9px}.line{padding:6px}.hero h2{font-size:17px}.row{gap:8px}table{font-size:13px}}
+
+th,td{white-space:nowrap}tr.active{background:#e4f6f1}.loss{color:#ac421e}.tools{margin-top:14px}
+#events{display:flex;flex-wrap:wrap;gap:6px;margin:14px 0}.Retreat{background:#dcf3ec}.Guard{background:#e2ebfc}
+#events .on{outline:2px solid #126963}#events .proof{border:1px dashed #105d62}
+.bar{display:flex;border-radius:4px;overflow:hidden;margin-top:8px;background:#f0f2f6;height:11px}
+.bar span{background:#159685}.bar span:nth-child(2){background:#6b91cd}.bar span:nth-child(3){background:#bfcad4}
+select{min-width:0}#person,#example{flex:1;min-width:min(225px,100%)}.hero p{margin-top:6px}nav button{white-space:nowrap}
+</style>
+<main><header><h1><span>心魔</span>　战术评估</h1>
+<nav><button>收益对照</button><button>行为画像</button><button>失败案例</button></nav></header>
+<div class="tools" id="filters"><select aria-label="对手" id="cohort"><option value="all">全部脚本对手</option><option value="passive">不反击</option><option value="counter">允许反击</option></select>
+<select aria-label="观察终点" id="h"><option value="120">起手后 2.4 秒</option><option value="60">起手后 1.2 秒</option></select></div>
+<section>
+<div class="hero"><small>新开局　 /　收益表与固定突刺</small><h2 id="headline"></h2><p id="desc"></p></div>
+<div class="stats" id="totals"></div>
+<article><div class="row"><h2>同一开局，换招能多赚多少血量？</h2><button class="primary" id="go">查看失败案例 →</button></div>
+<div id="comparison"></div>
+<p class="sub">净伤害为对手掉血减去心魔掉血。增益按每组相对原招的差值累加，优劣仅指当前时间窗，提前结束按结束时血量结算。每组只干预首次符合条件的预测，未触发计平。固定招也等到相同机会才执行。</p></article>
+<div class="note" id="pooled"></div>
+<article><h2>冻结的选招规则</h2><p class="sub" id="method"></p><div id="rules"></div></article>
+</section>
+<section hidden>
+<div class="tools"><select id="person" aria-label="记录"></select><button id="upload">导入单人记录</button><input hidden type="file" id="file" accept=".trace,.json"></div>
+<div role="alert" class="loss" id="err"></div>
+<div class="hero"><small id="source"></small><h2 id="title"></h2><p id="detail"></p></div>
+<div id="numbers" class="stats"></div>
+<div class="grid"><article><h2>有效交手的前后变化</h2><div id="halves"></div></article>
+<article><h2>统计范围</h2><div id="scope"></div></article></div>
+<article><div class="row"><h2>按起手顺序逐次查看</h2><small>青色为后撤，蓝色为格挡，虚线为预测依据</small></div>
+<div id="events"></div><div class="note" id="one"></div><p class="sub" id="tip"></p></article>
+</section>
+<section hidden>
+<div class="tools"><select id="arm" aria-label="策略"><option value="value">冻结收益表</option><option value="prediction">按预测换招</option></select>
+<select id="kind" aria-label="类型"><option value="">全部差距</option><option value="loss">换招亏损</option><option value="kept">保留原招有更优解</option><option value="smaller">换招仍有更优解</option></select>
+<select id="example" aria-label="案例"></select></div>
+<div id="count" class="sub"></div>
+<div id="caseView">
+<div class="hero"><small id="cid"></small><h2 id="cost"></h2><p id="why"></p></div>
+<article><div class="row"><h2>决策时看到了什么？</h2><button id="back">定位到交手记录 →</button></div>
+<div id="facts"></div><p id="actual" class="sub"></p></article>
+<article><div class="row"><h2>各分支实测</h2><button id="save" class="primary">导出案例 JSON</button></div>
+<div id="outcomes"></div><p class="sub">最优仅限这次试过的动作。换招可能改变对手反应，原招下的实际反应仅用于事后核对。</p></article>
+<details><summary>决策步快照和记录编号</summary><pre id="raw"></pre></details>
+</div></section>
+<footer>心魔　 /　Unity 编辑器实验　·　内置数据来自脚本对局。导入只在本地解析，不改动评估结果。</footer></main>
+<script>
+'use strict'
+const data=/*REPORT*/null
+const $=id=>document.getElementById(id), set=(id,t)=>$(id).textContent=t, val=id=>$(id).value
+const rows=new Map(data.rows.map(r=>[r.caseId,r])), names={original:'保留原招',prediction:'按预测换招',value:'冻结收益表',thrust:'固定突刺',delayed:'固定延迟招',Retreat:'后撤',Guard:'格挡',Wait:'等待',BusyAtTell:'起手时正忙',OutsideReach:'超出范围',Interrupted:'被打断',Eligible:'有效',Thrust:'突刺',Delayed:'延迟招',Hit:'命中',Blocked:'被挡',Miss:'落空',passive:'不反击',counter:'可反击',alternating:'后撤先行',reverse:'格挡先行',random:'随机切换',flip:'中途反转',correct:'吻合',incorrect:'不吻合',unknown:'不可判定',loss:'换招亏损',kept:'保留原招有更优解',smaller:'换招仍有更优解'}
+const label=k=>Object.hasOwn(names,k)?names[k]:k, signed=x=>x>0?'+'+x:String(x), pct=(n,d)=>d?Math.round(100*n/d)+'%':'—'
+const add=(el,tag,t,cls='')=>{const a=document.createElement(tag);a.textContent=t;a.className=cls;el.append(a);return a}
+function stats(id,items){set(id,'');for(const [k,v] of items)add(add($(id),'div',k,'stat'),'b',v)}
+function table(id,titles,body,active=-1){
+ set(id,'');const t=add(add($(id),'div','','scroller'),'table','')
+ titles.forEach(x=>add(t.createTHead().rows[0]||t.tHead.insertRow(),'th',x))
+ const b=t.createTBody()
+ body.forEach((r,i)=>{const tr=b.insertRow();if(i===active)tr.className='active';r.forEach(x=>add(tr,'td',x,typeof x==='string'&&/^-\d/.test(x)?'loss':''))})
+}
+const cohort=r=>val('cohort')==='all'||val('cohort')===r.cohort
+const band=x=>signed(x.mean)+' ['+signed(x.low)+', '+signed(x.high)+']'
+const nickname=r=>label(r.cohort)+' · '+label(r.policy)+' #'+r.variant
+function summary(){
+ const list=data.rows.filter(cohort),n=list.length,report=data.reports[val('cohort')][val('h')],v=report.value,x=v.vsThrust
+ set('headline','每组平均净伤害差 '+signed(x.mean)+'　·　'+(x.low<=0&&x.high>=0?'未能区分两种策略':x.low>0?'本批收益表领先':'本批固定突刺领先'))
+ set('desc','按 32 个开局编号整组重抽 4,000 次，95% 区间为 ['+signed(x.low)+', '+signed(x.high)+']。每个编号保留四种行为脚本。')
+ stats('totals',[['配对组数',n],['触发预测',list.filter(r=>r.step).length],['收益表实际换招',v.changed],['收益表相对原招总增益',signed(v.gain)]])
+ table('comparison',['选招方式','换招','更优','持平','更差','总增益','每组相对突刺 [95% 区间]'],Object.entries(report).map(([k,a])=>[label(k),a.changed,a.wins,n-a.wins-a.losses,a.losses,signed(a.gain),band(a.vsThrust)]),1)
+ const diff=list.filter(r=>data.withoutForecast.differing.includes(r.caseId)).length
+ set('pooled','预测内容影响选招吗？　用同一批历史记录只按原招估计收益，保持触发时机不变。'+list.filter(r=>r.step).length+' 次预测中，去掉后撤或格挡标签后有 '+diff+' 次改变了起手。此项事后对照没有检验预测对出手时机的作用。')
+ const m=data.model
+ set('method','历史 '+m.history+' 组中 '+m.active+' 组触发预测。按开局编号等权计算 2.4 秒内相对原招的平均增益。至少 '+m.minGroups+' 个编号且区间下界大于零才换招，优先选下界更高的一招。未见组合保留原招。')
+ table('rules',['原招','预测','开局数','触发数','突刺增益 [95% 区间]','延迟招增益 [95% 区间]','选择'],m.rules.map(a=>[label(a.original),label(a.forecast),a.groups,a.cases,band(a.thrust),band(a.delayed),label(a.pick)]))
+}
+
+Object.assign(names,{Quick:'快招',Guarded:'被挡',EarlyParry:'提前弹反',Parry:'弹反',Mikiri:'识破',Dodge:'闪避',Attack:'攻击',Approach:'接近',Strafe:'侧移',NoReactionWindow:'无反应窗口'})
+const count=(arr,key)=>arr.reduce((m,o)=>m.set(o[key],(m.get(o[key])||0)+1),new Map())
+const dist=(arr,key)=>Array.from(count(arr,key),([k,n])=>label(k)+' '+n).join('　')||'无'
+function profile(focus){
+ const r=rows.get(val('person')),p=r.profile,all=p.opportunities
+ const good=all.filter(o=>o.status==='Eligible'),bad=all.filter(o=>o.status!=='Eligible'),n=good.length
+ const resp=good.filter(o=>o.response!=='Wait'&&o.responseStep>=o.startStep&&o.responseStep>0)
+ const times=resp.map(o=>(o.responseStep-o.startStep)*1000*p.fixedStepSeconds).sort((a,b)=>a-b),i=times.length>>1
+ const median=times.length?Math.round((times[i]+times[(times.length-1)>>1])/2)+' ms':'—'
+ const nr=(a,k)=>a.filter(o=>o.response===k).length
+ set('source',(r.caseId?'原招对照片段':'本地导入')+'　/　'+p.matchId)
+ set('title',n?'有效交手 '+n+' 次　·　'+dist(good,'response'):'没有可统计的有效交手')
+ set('detail','记录截至战斗步 '+p.step+'。反应时间取有明确动作时间的 '+times.length+' 次，从起手算起，不含等待。')
+ stats('numbers',[['后撤占比',pct(nr(good,'Retreat'),n)],['格挡占比',pct(nr(good,'Guard'),n)],['等待占比',pct(nr(good,'Wait'),n)],['反应时间中位数',median]])
+ set('halves','')
+ const half=Math.floor(n/2)
+ for(const [title,a] of [['前段',good.slice(0,half)],['后段',good.slice(half)]]){
+  const x=nr(a,'Retreat'),y=nr(a,'Guard')
+  add($('halves'),'p',title+' '+a.length+' 次　后撤 '+x+'　格挡 '+y+'　其余 '+(a.length-x-y),'sub')
+  const bar=add($('halves'),'div','','bar')
+  for(const num of [x,y,a.length-x-y])add(bar,'span','').style.width=(100*num/(a.length||1))+'%'
+ }
+ set('scope','')
+ add($('scope'),'p','已结束 '+all.length+' 次，排除 '+bad.length+' 次。'+(bad.length?dist(bad,'status'):'')+(p.hasOpenOpportunity?'　另有 1 次未结束。':''),'sub')
+ add($('scope'),'p','按有效交手次数平分，奇数时后段多一次。单段变化无法证明稳定习惯。','sub')
+ set('tip',r.step?'第 '+r.step+' 步为选招时点。虚线标记只引用此前已结束的交手，统计覆盖整段记录。':'本记录未关联选招时点。')
+ set('events','');set('one','暂无已结束的交手')
+ let first
+ for(const o of all){
+  const ok=o.status==='Eligible',btn=add($('events'),'button',o.startStep+' '+(ok?label(o.response):'×'),ok?o.response:'')
+  if(r.evidence?.includes(o.startStep))btn.classList.add('proof')
+  btn.onclick=()=>{
+   $('events').querySelector('.on')?.classList.remove('on');btn.classList.add('on')
+   set('one','第 '+o.startStep+'–'+o.endStep+' 步　'+label(o.opener)+'　'+o.startMetres.toFixed(2)+' m　'+label(o.status)+'　'+label(o.response)+(o.responseStep>0?' @ '+o.responseStep:'')+'　'+label(o.result)+'　'+o.clip)
+  }
+  if(!first||o.startStep===focus)first=btn
+ }
+ first?.click()
+}
+for(const r of data.rows)$('person').add(new Option(nickname(r),r.caseId))
+$('person').onchange=()=>{set('err','');profile()}
+$('upload').onclick=()=>$('file').click()
+$('file').onchange=async()=>{
+ const f=$('file').files[0];if(!f)return
+ try{
+  const doc=JSON.parse(await f.text()),p=doc.record||doc,a=p.opportunities
+  if(!Array.isArray(a)||typeof p.matchId!=='string'||!p.matchId||p.droppedOpportunities||!Number.isFinite(p.fixedStepSeconds)||p.fixedStepSeconds<=0||!Number.isInteger(p.step)
+    ||a.some((o,i)=>!Number.isFinite(o.startMetres)||!Number.isInteger(o.startStep)||!Number.isInteger(o.endStep)||!Number.isInteger(o.responseStep)
+      ||o.startStep<0||o.endStep<o.startStep||o.endStep>p.step||(i&&o.startStep<=a[i-1].startStep)
+      ||!['status','response','opener','clip','result'].every(k=>typeof o[k]==='string')))throw Error()
+  rows.set('local',{profile:p})
+  $('person').querySelector('[value="local"]')?.remove()
+  $('person').add(new Option('导入 · '+f.name,'local'));$('person').value='local';$('person').onchange()
+ }catch{set('err','无法读取。请选择包含完整交手记录的单人 JSON 或 .trace 文件。')}
+ $('file').value=''
+}
+
+let current
+function showCase(){
+ const c=current[$('example').selectedIndex]
+ $('caseView').hidden=!c
+ if(!c)return
+ const r=rows.get(c.caseId), scores=r['net'+c.horizon],long=c.horizon===120
+ set('cid',c.caseId+'　/　第 '+r.step+' 步　/　'+label(c.kind))
+ set('cost',label(c.arm)+'相对原招 '+signed(c.gain)+'　·　比本次最佳少 '+c.gap+' 点')
+ set('why','原招 '+label(r.original)+'，实际执行 '+label(r.moves[c.arm])+'。本组最佳为 '+label(r.moves[c.best])+'，净伤害 '+signed(scores[c.best])+'。')
+ const evidence=r.evidence.map(s=>r.profile.opportunities.find(o=>o.startStep===s))
+ set('facts','')
+ add($('facts'),'p',evidence.map(o=>o.startStep+' '+label(o.response)).join('　→　')+'　→　预测'+label(r.forecast))
+ set('actual','原招实测反应为'+label(r.response)+'，与预测'+label(r.label)+'。冻结表选择'+label(r.pick)+'。')
+ const arms=['original','prediction','value','thrust','delayed']
+ table('outcomes',['策略','实际起手','观察步数',...(long?['对手掉血','心魔掉血']:[]),'净伤害','对原招'],arms.map(a=>[label(a),label(r.moves[a]),Math.min(r.ticks[a],c.horizon),...(long?[scores[a]+r.taken[a],r.taken[a]]:[]),signed(scores[a]),signed(scores[a]-scores.original)]),arms.indexOf(c.arm))
+ set('raw',JSON.stringify({matchId:r.profile.matchId,before:r.before},null,2))
+ $('back').onclick=()=>{$('person').value=c.caseId;set('err','');tab(1,c.step)}
+ $('save').onclick=()=>{
+  const a=document.createElement('a')
+  a.href=URL.createObjectURL(new Blob([JSON.stringify({failure:c,run:r,model:data.model},null,2)],{type:'application/json'}))
+  a.download=c.caseId+'-'+c.arm+'-'+c.horizon+'.json';a.click();setTimeout(()=>URL.revokeObjectURL(a.href),1500)
+ }
+}
+function failures(){
+ current=data.cases.filter(c=>c.arm===val('arm')&&c.horizon===+val('h')&&cohort(rows.get(c.caseId))&&(!val('kind')||c.kind===val('kind')))
+ set('count',current.length?'共 '+current.length+' 例，按相对原招增益从低到高排列。相同增益优先展示差距大的案例。':'当前条件下没有落后于实测最佳动作的案例。')
+ set('example','')
+ for(const c of current)$('example').add(new Option(nickname(rows.get(c.caseId))+' · '+label(c.kind)+' '+signed(c.gain),c.caseId))
+ $('example').disabled=!current.length
+ showCase()
+}
+let index=0
+const buttons=document.querySelectorAll('nav button')
+function tab(i,focus){
+ index=i;buttons.forEach((b,j)=>b.classList.toggle('on',j===i))
+ document.querySelectorAll('section').forEach((s,j)=>s.hidden=i!==j)
+ $('filters').hidden=i===1
+ ;[summary,profile,failures][i](focus)
+}
+buttons.forEach((b,i)=>b.onclick=()=>tab(i))
+for(const k of ['cohort','h','kind','arm'])$(k).onchange=()=>tab(index)
+$('go').onclick=()=>tab(2)
+$('example').onchange=showCase
+tab(0)
+</script></html>
