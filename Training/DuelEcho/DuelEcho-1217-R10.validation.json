@@ -1,0 +1,90 @@
+{
+  "date": "2026-12-17",
+  "model": "Qwen2.5-1.5B Instruct Q4_K_M",
+  "adapter": "DuelEcho-1217-R10",
+  "adapter_sha256": "215903520198e9187673e913037f0f16893181a7941a928fd3a3ff9eaddfe9bf",
+  "base_sha256": "183715c435899236895da3869489cc30ac241476b4971a20285b1a462818a5b4",
+  "editor_choice": "DuelEcho-1217-R10",
+  "previous_editor_choice": "DuelEcho-1216-R5",
+  "editor_selected_at": "2026-12-17T14:47:22+08:00",
+  "desktop_updated": false,
+  "scope": "Local Windows editor. Scripted duels only. Profiles are selected from statements supported by the observed history. Latencies in milliseconds, startup separate.",
+  "same_input": {
+    "batch": "crossFinal",
+    "combat": 696,
+    "profiles": 14,
+    "correct": {
+      "base": 445,
+      "R5": 531,
+      "R9": 698,
+      "R10": 707
+    },
+    "p95_worker_ms": {
+      "base": 110.07,
+      "R5": 103.15,
+      "R9": 112.19,
+      "R10": 115.95
+    },
+    "remaining_disagreements": [
+      143,
+      215,
+      396
+    ]
+  },
+  "balanced_before_guard_change": {
+    "batch": "bt32",
+    "bouts_per_weight": 4,
+    "requests": 1191,
+    "complete_in_time": 1191,
+    "p95_ms": 217,
+    "max_ms": 305,
+    "damage_received": {
+      "base": 562,
+      "R5": 563,
+      "R9": 683,
+      "R10": 490
+    }
+  },
+  "final_runtime_sha256": "77f79447b8eda06aa3a13cde45d907bdbd923732be02b19b70ad2972e67ad4ce",
+  "final_R10": {
+    "batches": [
+      "bt37",
+      "bt39"
+    ],
+    "bouts": 6,
+    "player_attacks": 224,
+    "demon_attacks": 133,
+    "other": 114,
+    "requests": 471,
+    "complete_in_time": 471,
+    "p95_ms": 216,
+    "max_ms": 313,
+    "warmup_ms": [
+      7197,
+      10412
+    ],
+    "adopted": 356,
+    "used": 115,
+    "profiles_matched": 6
+  },
+  "last_two_scripts": {
+    "batch": "bt39",
+    "bouts_per_weight": 2,
+    "damage_dealt": {
+      "R5": 600,
+      "R10": 600
+    },
+    "damage_received": {
+      "R5": 253,
+      "R10": 317
+    },
+    "profiles_matched": {
+      "R5": 1,
+      "R10": 2
+    }
+  },
+  "limitations": "R10 can be baited by breaking a previously regular switching pattern. Different scripts have different outcomes. No consistent advantage in damage taken or demonstrated human win rate.",
+  "evidence": "心魔-1217/实测/btFinal-十二局.json",
+  "evidence_sha256": "114a55bdb6c8e11c001e848686a4b4b535700971282ab1d17d467271d1fcc2e1",
+  "protocol": "Docs/CombatIntent.md"
+}

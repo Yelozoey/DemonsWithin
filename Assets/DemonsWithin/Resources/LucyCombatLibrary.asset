@@ -520,6 +520,8 @@ MonoBehaviour:
   m_Script: {fileID: 11500000, guid: f0950857b6ef0a142bd3949e20e880a9, type: 3}
   m_Name: Lucy_Air_Attack_04_Root
   m_EditorClassIdentifier: Assembly-CSharp::DemonsWithin.DuelActionAsset
+  ContactFrames:
+  - 13.4
   Action: 1
   FrameRate: 60
   Duration: 45
@@ -531,9 +533,9 @@ MonoBehaviour:
   Reach: 1.8
   HalfAngle: 60
   Damage: 14
-  CustomHitBox: 0
-  HitBoxCenter: {x: 0, y: 0.95, z: 0.9}
-  HitBoxSize: {x: 1.3, y: 1.15, z: 1.5}
+  CustomHitBox: 1
+  HitBoxCenter: {x: 0, y: 1.02, z: 0.42}
+  HitBoxSize: {x: 0.98, y: 1.12, z: 0.48}
   HitBoxYaw: 0
   DodgeDistance: 1.08
   DodgeTravelSeconds: 0.3
@@ -1159,6 +1161,9 @@ MonoBehaviour:
   m_Script: {fileID: 11500000, guid: f0950857b6ef0a142bd3949e20e880a9, type: 3}
   m_Name: Lucy_Kick_Combo01_1_Root
   m_EditorClassIdentifier: Assembly-CSharp::DemonsWithin.DuelActionAsset
+  ContactFrames:
+  - 18
+  - 33.9
   Action: 1
   FrameRate: 60
   Duration: 152
@@ -1295,6 +1300,8 @@ MonoBehaviour:
   m_Script: {fileID: 11500000, guid: f0950857b6ef0a142bd3949e20e880a9, type: 3}
   m_Name: Lucy_Air_Attack_05_Root
   m_EditorClassIdentifier: Assembly-CSharp::DemonsWithin.DuelActionAsset
+  ContactFrames:
+  - 13.4
   Action: 1
   FrameRate: 60
   Duration: 45
@@ -1306,9 +1313,9 @@ MonoBehaviour:
   Reach: 1.8
   HalfAngle: 60
   Damage: 14
-  CustomHitBox: 0
-  HitBoxCenter: {x: 0, y: 0.95, z: 0.9}
-  HitBoxSize: {x: 1.3, y: 1.15, z: 1.5}
+  CustomHitBox: 1
+  HitBoxCenter: {x: 0, y: 1.02, z: 0.42}
+  HitBoxSize: {x: 0.98, y: 1.12, z: 0.48}
   HitBoxYaw: 0
   DodgeDistance: 1.08
   DodgeTravelSeconds: 0.3
@@ -5767,6 +5774,8 @@ MonoBehaviour:
   m_Script: {fileID: 11500000, guid: f0950857b6ef0a142bd3949e20e880a9, type: 3}
   m_Name: Lucy_Fist05_2_Root
   m_EditorClassIdentifier: Assembly-CSharp::DemonsWithin.DuelActionAsset
+  ContactFrames:
+  - 8.5
   Action: 1
   FrameRate: 60
   Duration: 102
@@ -7736,6 +7745,8 @@ MonoBehaviour:
   m_Script: {fileID: 11500000, guid: f0950857b6ef0a142bd3949e20e880a9, type: 3}
   m_Name: Lucy_Air_Attack_05_1_Root
   m_EditorClassIdentifier: Assembly-CSharp::DemonsWithin.DuelActionAsset
+  ContactFrames:
+  - 13.4
   Action: 1
   FrameRate: 60
   Duration: 45
@@ -7747,9 +7758,9 @@ MonoBehaviour:
   Reach: 1.8
   HalfAngle: 60
   Damage: 14
-  CustomHitBox: 0
-  HitBoxCenter: {x: 0, y: 0.95, z: 0.9}
-  HitBoxSize: {x: 1.3, y: 1.15, z: 1.5}
+  CustomHitBox: 1
+  HitBoxCenter: {x: 0, y: 1.02, z: 0.42}
+  HitBoxSize: {x: 0.98, y: 1.12, z: 0.48}
   HitBoxYaw: 0
   DodgeDistance: 1.08
   DodgeTravelSeconds: 0.3
@@ -10445,6 +10456,9 @@ MonoBehaviour:
   m_Script: {fileID: 11500000, guid: f0950857b6ef0a142bd3949e20e880a9, type: 3}
   m_Name: Lucy_Kick_Combo01_5_Root
   m_EditorClassIdentifier: Assembly-CSharp::DemonsWithin.DuelActionAsset
+  ContactFrames:
+  - 30.6
+  - 38.6
   Action: 1
   FrameRate: 60
   Duration: 152
@@ -15971,6 +15985,9 @@ MonoBehaviour:
   m_Script: {fileID: 11500000, guid: f0950857b6ef0a142bd3949e20e880a9, type: 3}
   m_Name: Lucy_Kick_Combo03_2_Root
   m_EditorClassIdentifier: Assembly-CSharp::DemonsWithin.DuelActionAsset
+  ContactFrames:
+  - 27.7
+  - 48
   Action: 1
   FrameRate: 60
   Duration: 134
@@ -16321,6 +16338,8 @@ MonoBehaviour:
   m_Script: {fileID: 11500000, guid: f0950857b6ef0a142bd3949e20e880a9, type: 3}
   m_Name: Lucy_Kick_Combo01_2_Root
   m_EditorClassIdentifier: Assembly-CSharp::DemonsWithin.DuelActionAsset
+  ContactFrames:
+  - 26.35
   Action: 1
   FrameRate: 60
   Duration: 100
@@ -20319,6 +20338,9 @@ MonoBehaviour:
   m_Script: {fileID: 11500000, guid: f0950857b6ef0a142bd3949e20e880a9, type: 3}
   m_Name: Lucy_Fist04_Root
   m_EditorClassIdentifier: Assembly-CSharp::DemonsWithin.DuelActionAsset
+  ContactFrames:
+  - 10
+  - 13.7
   Action: 1
   FrameRate: 60
   Duration: 110
@@ -20475,6 +20497,8 @@ MonoBehaviour:
   m_Script: {fileID: 11500000, guid: f0950857b6ef0a142bd3949e20e880a9, type: 3}
   m_Name: Lucy_Fist05_3_Root
   m_EditorClassIdentifier: Assembly-CSharp::DemonsWithin.DuelActionAsset
+  ContactFrames:
+  - 13.2
   Action: 1
   FrameRate: 60
   Duration: 112
@@ -21825,6 +21849,8 @@ MonoBehaviour:
   m_Script: {fileID: 11500000, guid: f0950857b6ef0a142bd3949e20e880a9, type: 3}
   m_Name: Lucy_Air_Attack_04_1_Root
   m_EditorClassIdentifier: Assembly-CSharp::DemonsWithin.DuelActionAsset
+  ContactFrames:
+  - 13.4
   Action: 1
   FrameRate: 60
   Duration: 45
@@ -21836,9 +21862,9 @@ MonoBehaviour:
   Reach: 1.8
   HalfAngle: 60
   Damage: 14
-  CustomHitBox: 0
-  HitBoxCenter: {x: 0, y: 0.95, z: 0.9}
-  HitBoxSize: {x: 1.3, y: 1.15, z: 1.5}
+  CustomHitBox: 1
+  HitBoxCenter: {x: 0, y: 1.02, z: 0.42}
+  HitBoxSize: {x: 0.98, y: 1.12, z: 0.48}
   HitBoxYaw: 0
   DodgeDistance: 1.08
   DodgeTravelSeconds: 0.3
@@ -23654,6 +23680,8 @@ MonoBehaviour:
   m_Script: {fileID: 11500000, guid: f0950857b6ef0a142bd3949e20e880a9, type: 3}
   m_Name: Lucy_Kick_Combo03_3_Root
   m_EditorClassIdentifier: Assembly-CSharp::DemonsWithin.DuelActionAsset
+  ContactFrames:
+  - 31.8
   Action: 1
   FrameRate: 60
   Duration: 100
@@ -24282,6 +24310,8 @@ MonoBehaviour:
   m_Script: {fileID: 11500000, guid: f0950857b6ef0a142bd3949e20e880a9, type: 3}
   m_Name: Lucy_Kick_Combo02_3_Root
   m_EditorClassIdentifier: Assembly-CSharp::DemonsWithin.DuelActionAsset
+  ContactFrames:
+  - 29.9
   Action: 1
   FrameRate: 60
   Duration: 150
@@ -24973,6 +25003,72 @@ MonoBehaviour:
   HitBoxYaw: 0
   DodgeDistance: 1.08
   DodgeTravelSeconds: 0.2100001
+  DodgePath:
+    SourceClip: {fileID: 668071258948333298, guid: 3fe64b31bc9df5041bf65f3fca605de5, type: 3}
+    Samples:
+    - {x: 0, y: 0}
+    - {x: -0.011733123, y: 0.0033060438}
+    - {x: -0.02763062, y: 0.007772987}
+    - {x: -0.043202236, y: 0.012171229}
+    - {x: -0.060235456, y: 0.016742628}
+    - {x: -0.07919532, y: 0.021193223}
+    - {x: -0.099889226, y: 0.025228115}
+    - {x: -0.12213781, y: 0.028666932}
+    - {x: -0.14576244, y: 0.03155704}
+    - {x: -0.17058453, y: 0.033895995}
+    - {x: -0.19642544, y: 0.035680443}
+    - {x: -0.22310656, y: 0.03690702}
+    - {x: -0.2504493, y: 0.03757235}
+    - {x: -0.27855566, y: 0.03770112}
+    - {x: -0.30777022, y: 0.037470747}
+    - {x: -0.33782908, y: 0.037105843}
+    - {x: -0.36845005, y: 0.03683075}
+    - {x: -0.39935097, y: 0.03678826}
+    - {x: -0.43024984, y: 0.036850903}
+    - {x: -0.46086434, y: 0.036954403}
+    - {x: -0.49091253, y: 0.037041925}
+    - {x: -0.52011216, y: 0.037072767}
+    - {x: -0.5481811, y: 0.03714209}
+    - {x: -0.57483727, y: 0.037408296}
+    - {x: -0.59979856, y: 0.038029738}
+    - {x: -0.6230646, y: 0.039127134}
+    - {x: -0.6456333, y: 0.04053587}
+    - {x: -0.66762465, y: 0.042013623}
+    - {x: -0.6890415, y: 0.043324288}
+    - {x: -0.70988613, y: 0.044254553}
+    - {x: -0.7301612, y: 0.04484703}
+    - {x: -0.74986917, y: 0.0452731}
+    - {x: -0.7690127, y: 0.045701362}
+    - {x: -0.7875941, y: 0.046290062}
+    - {x: -0.8056162, y: 0.047040958}
+    - {x: -0.82308125, y: 0.047855046}
+    - {x: -0.83999205, y: 0.04863419}
+    - {x: -0.8563509, y: 0.049280282}
+    - {x: -0.8721603, y: 0.049695197}
+    - {x: -0.8874231, y: 0.049780797}
+    - {x: -0.9021416, y: 0.04943898}
+    - {x: -0.9163005, y: 0.048571605}
+    - {x: -0.92967695, y: 0.047080554}
+    - {x: -0.9422239, y: 0.044871744}
+    - {x: -0.9539675, y: 0.04198632}
+    - {x: -0.964934, y: 0.038594335}
+    - {x: -0.9751494, y: 0.034865774}
+    - {x: -0.98463994, y: 0.030970585}
+    - {x: -0.99343175, y: 0.027078742}
+    - {x: -1.0015509, y: 0.0233568}
+    - {x: -1.0090238, y: 0.019839942}
+    - {x: -1.0158764, y: 0.016561022}
+    - {x: -1.0221349, y: 0.013597579}
+    - {x: -1.0278255, y: 0.011026579}
+    - {x: -1.0329742, y: 0.008855068}
+    - {x: -1.0376073, y: 0.007019334}
+    - {x: -1.041751, y: 0.0054648737}
+    - {x: -1.0454314, y: 0.0041372036}
+    - {x: -1.0486746, y: 0.0029818236}
+    - {x: -1.0515068, y: 0.0019442461}
+    - {x: -1.0539541, y: 0.00096997304}
+    - {x: -1.0560428, y: 0.000004516785}
+    TravelEnd: 0.9166667
   RootMotionScale: 0
   ApplyRootYaw: 0
   ApplyRootHeight: 0
@@ -26589,6 +26685,9 @@ MonoBehaviour:
   m_Script: {fileID: 11500000, guid: f0950857b6ef0a142bd3949e20e880a9, type: 3}
   m_Name: Lucy_Kick_Combo03_1_Root
   m_EditorClassIdentifier: Assembly-CSharp::DemonsWithin.DuelActionAsset
+  ContactFrames:
+  - 22.3
+  - 37.7
   Action: 1
   FrameRate: 60
   Duration: 114
@@ -27412,6 +27511,8 @@ MonoBehaviour:
   m_Script: {fileID: 11500000, guid: f0950857b6ef0a142bd3949e20e880a9, type: 3}
   m_Name: Lucy_Kick_Combo03_4_Root
   m_EditorClassIdentifier: Assembly-CSharp::DemonsWithin.DuelActionAsset
+  ContactFrames:
+  - 49.5
   Action: 1
   FrameRate: 60
   Duration: 148
@@ -28177,6 +28278,72 @@ MonoBehaviour:
   HitBoxYaw: 0
   DodgeDistance: 1.08
   DodgeTravelSeconds: 0.21000019
+  DodgePath:
+    SourceClip: {fileID: -4085809515914405552, guid: 6268932b29b4bf94fa80f14f95ec4944, type: 3}
+    Samples:
+    - {x: 0, y: 0}
+    - {x: 0.019157803, y: 0.004461722}
+    - {x: 0.044564985, y: 0.01050407}
+    - {x: 0.06833698, y: 0.016635956}
+    - {x: 0.09287032, y: 0.0229327}
+    - {x: 0.1180066, y: 0.028807718}
+    - {x: 0.14358203, y: 0.034441307}
+    - {x: 0.16943285, y: 0.039805394}
+    - {x: 0.1953953, y: 0.0448703}
+    - {x: 0.2213706, y: 0.04978627}
+    - {x: 0.24750386, y: 0.054149702}
+    - {x: 0.2739802, y: 0.057240695}
+    - {x: 0.30098438, y: 0.0593284}
+    - {x: 0.32870093, y: 0.060342655}
+    - {x: 0.35731462, y: 0.060200196}
+    - {x: 0.38701, y: 0.05869917}
+    - {x: 0.41797182, y: 0.055831704}
+    - {x: 0.45012033, y: 0.052169222}
+    - {x: 0.48263863, y: 0.048300244}
+    - {x: 0.5150495, y: 0.044732783}
+    - {x: 0.5469033, y: 0.041542843}
+    - {x: 0.57774997, y: 0.038733054}
+    - {x: 0.6071398, y: 0.036312126}
+    - {x: 0.63462317, y: 0.034288768}
+    - {x: 0.65975016, y: 0.0326717}
+    - {x: 0.6824171, y: 0.031469624}
+    - {x: 0.7038173, y: 0.030691275}
+    - {x: 0.7241575, y: 0.030313592}
+    - {x: 0.7435044, y: 0.030164834}
+    - {x: 0.7619247, y: 0.03015707}
+    - {x: 0.77948487, y: 0.030218411}
+    - {x: 0.7962518, y: 0.030276977}
+    - {x: 0.812292, y: 0.030260887}
+    - {x: 0.8276721, y: 0.030108549}
+    - {x: 0.84245896, y: 0.029842788}
+    - {x: 0.8567191, y: 0.029468773}
+    - {x: 0.870519, y: 0.028981393}
+    - {x: 0.8839257, y: 0.028375527}
+    - {x: 0.8970056, y: 0.027646076}
+    - {x: 0.90982544, y: 0.026787914}
+    - {x: 0.92245185, y: 0.025795937}
+    - {x: 0.9349193, y: 0.024670152}
+    - {x: 0.9468559, y: 0.023474853}
+    - {x: 0.95814216, y: 0.022234414}
+    - {x: 0.96878344, y: 0.02095343}
+    - {x: 0.97878474, y: 0.019636517}
+    - {x: 0.98815143, y: 0.018288285}
+    - {x: 0.9968887, y: 0.016913336}
+    - {x: 1.0050017, y: 0.015516287}
+    - {x: 1.0124956, y: 0.014101732}
+    - {x: 1.0193758, y: 0.012674289}
+    - {x: 1.0256474, y: 0.01123508}
+    - {x: 1.0313156, y: 0.009707412}
+    - {x: 1.0363855, y: 0.008316181}
+    - {x: 1.0408627, y: 0.0072233668}
+    - {x: 1.0447519, y: 0.0063155848}
+    - {x: 1.0480587, y: 0.005476131}
+    - {x: 1.0507882, y: 0.0045883292}
+    - {x: 1.0529455, y: 0.003568067}
+    - {x: 1.054536, y: 0.0024356786}
+    - {x: 1.0555649, y: 0.001232402}
+    - {x: 1.0560371, y: -0.00000054495774}
+    TravelEnd: 0.8833333
   RootMotionScale: 0
   ApplyRootYaw: 0
   ApplyRootHeight: 0
@@ -29473,6 +29640,8 @@ MonoBehaviour:
   m_Script: {fileID: 11500000, guid: f0950857b6ef0a142bd3949e20e880a9, type: 3}
   m_Name: Lucy_Fist05_4_Root
   m_EditorClassIdentifier: Assembly-CSharp::DemonsWithin.DuelActionAsset
+  ContactFrames:
+  - 16.3
   Action: 1
   FrameRate: 60
   Duration: 118
@@ -29701,6 +29870,8 @@ MonoBehaviour:
   m_Script: {fileID: 11500000, guid: f0950857b6ef0a142bd3949e20e880a9, type: 3}
   m_Name: Lucy_Air_Attack_03_Root
   m_EditorClassIdentifier: Assembly-CSharp::DemonsWithin.DuelActionAsset
+  ContactFrames:
+  - 18
   Action: 1
   FrameRate: 60
   Duration: 76
@@ -31363,6 +31534,9 @@ MonoBehaviour:
   m_Script: {fileID: 11500000, guid: f0950857b6ef0a142bd3949e20e880a9, type: 3}
   m_Name: Lucy_Kick_Combo01_3_Root
   m_EditorClassIdentifier: Assembly-CSharp::DemonsWithin.DuelActionAsset
+  ContactFrames:
+  - 29.8
+  - 45
   Action: 1
   FrameRate: 60
   Duration: 136

@@ -26,6 +26,18 @@ namespace DemonsWithin
         public bool jsonMode = true;
         public bool prewarmOllama = true;
         public float timeoutSeconds = 3f;
+        // Only the Windows launcher or an opted-in local Editor session. Custom servers, WebGL
+        // and spectator matches keep their own transport and schema.
+        internal int LocalMovePort { get; private set; }
+#if UNITY_EDITOR_WIN
+        internal DuelEditorInference LocalTrial { get; private set; }
+
+        internal void ApplyEditorWeights()
+        {
+            LocalTrial = DuelEditorInference.ForMatch(this);
+            LocalMovePort = LocalTrial != null ? new Uri(endpoint.Trim()).Port : 0;
+        }
+#endif
 
         public static string FilePath => Path.Combine(Application.persistentDataPath, "llm-tactics.json");
         public float Timeout => Seconds(timeoutSeconds, 3f, 0.5f, 20f);
@@ -80,22 +92,28 @@ namespace DemonsWithin
                     CultureInfo.InvariantCulture, out int port) && port is >= 1024 and <= 65535)
             {
                 UnityEngine.Debug.Log($"Using bundled Ollama ({DefaultModel}) on loopback port {port}.");
-                return new LlmTacticsSettings { endpoint = $"http://127.0.0.1:{port}/v1/chat/completions" };
+                return new LlmTacticsSettings {
+                    endpoint = $"http://127.0.0.1:{port}/v1/chat/completions",
+                    LocalMovePort = port
+                };
             }
+            var local = new LlmTacticsSettings();
             try
             {
                 if (File.Exists(FilePath))
                 {
-                    var settings = new LlmTacticsSettings();
-                    JsonUtility.FromJsonOverwrite(File.ReadAllText(FilePath), settings);
-                    return settings;
+                    JsonUtility.FromJsonOverwrite(File.ReadAllText(FilePath), local);
                 }
             }
             catch (Exception exception) when (exception is IOException or UnauthorizedAccessException or ArgumentException)
             {
                 error = "Invalid settings file";
+                return new LlmTacticsSettings();
             }
-            return new LlmTacticsSettings();
+#if UNITY_EDITOR_WIN
+            local.ApplyEditorWeights();
+#endif
+            return local;
         }
 
         public void Save()
@@ -159,8 +177,18 @@ namespace DemonsWithin
         private sealed class WarmupRequest
         {
             public string model;
-            public string prompt = "";
+            // Loading weights alone leaves first-token GPU work on the critical path of a duel.
+            public string prompt = "Local warm-up only. Read this short duel observation: both fighters are ready, " +
+                "there is no pending attack, the player has not moved, and no prior tactics are active. Reply OK.";
+            public WarmupOptions options = new();
             public bool stream;
+        }
+
+        [Serializable]
+        private sealed class WarmupOptions
+        {
+            public int num_predict = 2;
+            public int temperature = 0;
         }
 
         [Serializable]
@@ -219,6 +247,8 @@ namespace DemonsWithin
         internal int HeadersMs => Volatile.Read(ref receipt.Headers);
         internal int FirstByteMs => Volatile.Read(ref receipt.FirstByte);
         internal int BodyMs => Volatile.Read(ref receipt.Body);
+        private string TransferPhase => BodyMs >= 0 ? "awaiting_completion" :
+            FirstByteMs >= 0 ? "receiving_body" : HeadersMs >= 0 ? "awaiting_body" : "awaiting_headers";
         internal int PollMs { get; private set; }
         internal int DecodedMs { get; private set; } = -1;
         private readonly double deadline;
@@ -334,7 +364,7 @@ namespace DemonsWithin
             {
                 web = UnityWebRequest.Post(address, payload, "application/json");
                 web.redirectLimit = 0;
-                web.timeout = 45;
+                web.timeout = 75;
                 web.SendWebRequest();
                 return sharedWarmup = web;
             }
@@ -357,6 +387,14 @@ namespace DemonsWithin
         }
 
         internal static bool IsSharedWarmup(UnityWebRequest web) => web == sharedWarmup;
+
+        internal static bool WarmedRecently(LlmTacticsSettings settings)
+        {
+            if (!settings.TryGetLocalChatEndpoint(out Uri endpoint)) return false;
+            string address = new UriBuilder(endpoint) { Path = "/api/generate" }.Uri.AbsoluteUri;
+            return warmupKey == address + "|" + settings.model.Trim() &&
+                Time.realtimeSinceStartupAsDouble - warmedAt < 60d;
+        }
 
         [RuntimeInitializeOnLoadMethod(RuntimeInitializeLoadType.SubsystemRegistration)]
         private static void ResetWarmup()
@@ -446,8 +484,7 @@ namespace DemonsWithin
                 {
                     if (now < deadline)
                         return false;
-                    TimeoutPhase = BodyMs >= 0 ? "awaiting_completion" :
-                        FirstByteMs >= 0 ? "receiving_body" : HeadersMs >= 0 ? "awaiting_body" : "awaiting_headers";
+                    TimeoutPhase = TransferPhase;
                     error = "Timeout";
                     latencyMs = timeoutMs;
                     dispatchMs = Mathf.Max(0, polledMs - timeoutMs);
@@ -467,7 +504,9 @@ namespace DemonsWithin
                 }
                 if (now >= deadline)
                 {
-                    TimeoutPhase = content == null ? "awaiting_body" :
+                    // Curl may finish with a timeout on the very poll in
+                    // which our deadline expires, even before headers exist.
+                    TimeoutPhase = content == null ? TransferPhase :
                         ServerCreatedMs >= timeoutMs ? "server_completed_late" : "body_polled_late";
                     content = null;
                     error = "Timeout";
@@ -484,7 +523,7 @@ namespace DemonsWithin
                     return false;
                 latencyMs = timeoutMs;
                 dispatchMs = Math.Max(0, (int)((now - Started) * 1000) - timeoutMs);
-                TimeoutPhase = FirstByteMs >= 0 ? "receiving_body" : HeadersMs >= 0 ? "awaiting_body" : "awaiting_headers";
+                TimeoutPhase = TransferPhase;
                 error = "Timeout";
                 return true;
             }
@@ -508,6 +547,20 @@ namespace DemonsWithin
                 error = "Missing completion";
             return true;
         }
+
+#if UNITY_STANDALONE_WIN && ENABLE_MONO && !UNITY_EDITOR
+        internal static void PrepareDecoder()
+        {
+            // Prime the serializer and the invariant timestamp parser without
+            // touching a request or writing a timing sample to the round.
+            JsonUtility.FromJson<CompletionResponse>("{}");
+            _ = Task.Run(() =>
+            {
+                var stamp = DateTimeOffset.UtcNow.ToString("O", CultureInfo.InvariantCulture);
+                DateTimeOffset.TryParse(stamp, CultureInfo.InvariantCulture, DateTimeStyles.RoundtripKind, out _);
+            });
+        }
+#endif
 
         private string Decode(string body)
         {

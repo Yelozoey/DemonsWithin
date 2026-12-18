@@ -136,6 +136,9 @@ namespace DemonsWithin
 
         private void StartReplay(int seed)
         {
+            // Historical benchmarks keep their original opponent unless the suite opts in.
+            opponent.LegacyInitiative = true;
+            opponent.ImitationEnabled = false;
             Random.InitState(seed);
             if (opponent.IsLlmMode)
                 opponent.CycleMode(combatStep);
@@ -279,6 +282,13 @@ namespace DemonsWithin
             public int variant, step, tick = -1, tell, ticks, net60, net120;
             public int counterInputs, counterStarts, damageTaken, finalPlayer, finalDemon;
             public int[] evidence;
+            public double thrustGain, delayedGain;
+            public string rankPick;
+            public bool probed;
+            public int opportunities;
+            public int specialInputs, specialStarts;
+            public string strike;
+            public ReadHistory history;
             public FrameState before;
             [NonSerialized] public DuelOpportunity exchange;
         }
@@ -345,7 +355,10 @@ namespace DemonsWithin
             var arms = new List<string> { "original", "prediction", "thrust", "delayed" };
             if (frozenValue != null)
                 arms.Add("value");
-            foreach (string policy in new[] { "alternating", "reverse", "flip", "random" })
+            if (ranker != null)
+                arms.Add("ranker");
+            foreach (string policy in ranker != null ? new[] { "double", "feint", "mirrorFlip", "noisy" } :
+                new[] { "alternating", "reverse", "flip", "random" })
             for (int variant = first; variant < first + 32; variant++)
             {
                 Trial control = null;
@@ -410,10 +423,20 @@ namespace DemonsWithin
         private DuelTacticMove? PickOnce(Trial trial, int tick, int step, DuelActionAsset original,
             DuelActionAsset thrust, DuelActionAsset delayed)
         {
+            if (readHistory != null)
+            {
+                if (observation.Pending != null) return null;
+                if (readHistory.ends.Count < probeCount) return DuelTacticMove.Thrust;
+                if (observation.VisibleTells < 4) return null;
+                trial.history = readHistory.Snapshot(step);
+            }
             var probe = trial.arm == "afterThree"
                 ? observation.VisibleTells < 3 || observation.Pending != null ? null :
                     new DuelOpportunity { TellIndex = observation.VisibleTells + 1 }
                 : observation.PreviewNext(step, original);
+            if (probe == null && trial.history != null)
+                probe = new DuelOpportunity { TellIndex = observation.VisibleTells + 1,
+                    SequenceForecast = "Unknown", SequenceEvidence = Array.Empty<int>() };
             if (probe == null)
                 return null;
             opponent.ExperimentChoice = null;
@@ -423,7 +446,7 @@ namespace DemonsWithin
             trial.before = CaptureFrame();
             trial.forecast = probe.SequenceForecast;
             trial.evidence = probe.SequenceEvidence;
-            DuelExperiment.Check(trial.arm == "afterThree" ||
+            DuelExperiment.Check(trial.arm == "afterThree" || trial.history != null && trial.forecast == "Unknown" ||
                 trial.evidence.Length >= 3 && Array.TrueForAll(trial.evidence, s => s < step),
                 "Forecast must only use earlier exchanges");
             trial.original = original.name;
@@ -431,6 +454,11 @@ namespace DemonsWithin
             trial.delayed = delayed.name;
             trial.selected = original.name;
             string pick = trial.arm == "value" ? frozenValue.Pick(trial.original, trial.forecast) : trial.arm;
+            if (trial.arm == "ranker") pick = trial.rankPick = ranker.Pick(trial);
+            if (trial.arm is "reads" or "masked" or "expiry")
+                pick = trial.rankPick = ModelForRead(trial).Pick(trial);
+            if (trial.arm is "opportunity" or "probe")
+                pick = trial.rankPick = PickByOpportunity(trial);
             if (pick == "original")
                 return null;
             bool pursue = pick is "thrust" or "afterThree" || pick == "prediction" && trial.forecast == "Retreat";
@@ -440,9 +468,50 @@ namespace DemonsWithin
 
         // A separate script for evaluation, with varied approach distance and reaction delay.
         // No response input depends on the prediction or on whether the opportunity is eligible.
+        [Serializable]
+        private sealed class SlideTrial
+        {
+            public string policy, arm;
+            public int variant, steps, left, right, firstAttack, firstContact, maxLeft, maxRight;
+            public List<int> slides = new(), playerSlides = new();
+            public List<int> eligible = new();
+            public List<string> sources = new();
+        }
+
+        internal void VerifySlideOrigins(string folder, bool repeatTest)
+        {
+            string output = Directory.CreateDirectory(Path.Combine(folder, "slides")).FullName;
+            string[] policies = { "still", "guard", "retreat", "stop", "alternating", "strafe", "escape" };
+            string[] arms = repeatTest ? new[] { "adaptive", "pursuit", "once", "habit" } :
+                new[] { "fixed", "adaptive", "pursuit" };
+            try
+            {
+                foreach (var policy in repeatTest ? new List<string>(policies) { "late", "burst" }.ToArray() : policies)
+                for (int i = repeatTest ? 1 : 0; i < 17; i++)
+                foreach (string arm in arms)
+                {
+                    int variant = repeatTest ? 223 + i : i == 0 ? 1 : 207 + i;
+                    var trial = new SlideTrial { policy = policy, variant = variant, arm = arm };
+                    opponent.SlideRule = arm switch
+                    {
+                        "pursuit" => DuelSlideRule.Pursuit,
+                        "once" => DuelSlideRule.Once,
+                        "habit" => DuelSlideRule.Habit,
+                        _ => DuelSlideRule.Original
+                    };
+                    RunScenario(output, arm != "fixed", variant, policy, counter: true, maxDelay: 12, slide: trial);
+                    string prefix = Path.Combine(output, $"{arm}-{policy}-{variant}");
+                    File.WriteAllText(prefix + ".sample", JsonUtility.ToJson(trial));
+                    File.WriteAllText(prefix + ".json", recording.CaptureExperiment(combatStep, arm != "fixed",
+                        opponent.Model.EligibleCount));
+                }
+            }
+            finally { opponent.SlideRule = DuelSlideRule.Original; }
+        }
+
         private void RunScenario(string path, bool adaptive, int variant, string policy, Trial trial = null,
             bool counter = false, int maxDelay = 10, bool fullRound = false, bool? trace = null,
-            List<Command> tape = null)
+            List<Command> tape = null, SlideTrial slide = null)
         {
             bool original = policy == "original";
             StartReplay(original ? 1214 : 2026 + variant);
@@ -464,9 +533,11 @@ namespace DemonsWithin
             bool blockOnTell = false;
             int changeAt = variant < 16 ? 650 : 500 + 50 * (variant % 8);
             int tick = 0, counterAt = -1;
+            int answeredVersion = -1;
             if (trial != null)
                 opponent.ExperimentChoice = (step, originalMove, thrust, delayed) =>
-                    PickOnce(trial, tick, step, originalMove, thrust, delayed);
+                    readLoop == null ? PickOnce(trial, tick, step, originalMove, thrust, delayed) :
+                    NextRead(trial, tick, step, originalMove, thrust, delayed);
             for (; tick < (!fullRound && trial is { step: > 0 } ? trial.tick + 120 : 1500) && !Finished; tick++)
             {
                 if (demon.ActionVersion != version)
@@ -483,6 +554,10 @@ namespace DemonsWithin
                             "reverse" => number % 2 == 1,
                             "random" => reactions.Next(2) == 0,
                             "flip" => number % 2 == (tell < changeAt ? 0 : 1),
+                            "double" => number % 4 < 2,
+                            "feint" => (number % 2 == 0) != (number % 5 == 0),
+                            "mirrorFlip" => number % 2 == (tell < changeAt ? 1 : 0),
+                            "noisy" => (number % 2 == 0) != (reactions.Next(5) == 0),
                             _ => false
                         };
                         if (!original)
@@ -503,6 +578,9 @@ namespace DemonsWithin
                     input = variant == 2 ? radial : -radial;
                 if (!original && variant >= 4 && tick < 16)
                     input = tick < 6 + variant % 6 * 2 ? (variant % 2 == 0 ? radial : -radial) : Vector2.zero;
+                if (policy == "escape" && tick >= 16) input = radial;
+                if (policy == "late" && tick >= 720) input = radial;
+                if (policy == "burst" && tick >= 720) input = tick % 24 < 9 ? radial : Vector2.zero;
                 if (input != movement)
                     recording.RecordInput(combatStep + 1, "Move", input == Vector2.zero ? "Canceled" : "Performed", input);
                 if (block != guard)
@@ -510,6 +588,18 @@ namespace DemonsWithin
                 // Commit to one quick reply after each scripted block, regardless of hit or forecast.
                 if (counter && block && !guard)
                     counterAt = combatStep + 18;
+                // Stress suite only. After three tells, react once to each visible thrust.
+                // Use the script's reaction delay, never the pending choice or future result.
+                bool special = (readHistory != null ? ReactToThrust(trial.step > 0) : counterThrust && number >= 4) &&
+                    tell >= 0 && age >= delay &&
+                    demon.Move?.IsThrust == true && demon.ActionVersion != answeredVersion &&
+                    demon.Phase == FighterPhase.Windup && player.CanAct;
+                if (special)
+                {
+                    answeredVersion = demon.ActionVersion;
+                    trial.specialInputs++;
+                    counterAt = -1;
+                }
                 bool press = counter && counterAt == combatStep;
                 if (press)
                 {
@@ -520,15 +610,32 @@ namespace DemonsWithin
                         recording.RecordInput(combatStep + 1, "Quick", "Buffered");
                 }
                 int playerVersion = player.ActionVersion;
-                var command = new Command { movement = input, block = block, press = press ? DuelAction.Quick : DuelAction.None };
+                int demonVersion = demon.ActionVersion;
+                var command = new Command { movement = input, block = block,
+                    press = special ? DuelAction.Mikiri : press ? DuelAction.Quick : DuelAction.None };
                 int priorStep = combatStep;
                 RunCommand(command);
+                if (readLoop != null) CheckReadStart(tick);
+                if (slide != null && combatStep > priorStep)
+                {
+                    if (playerVersion != player.ActionVersion && player.IsSliding) slide.playerSlides.Add(combatStep);
+                    if (demonVersion != demon.ActionVersion && demon.IsSliding)
+                    {
+                        slide.slides.Add(combatStep);
+                        slide.eligible.Add(opponent.Model.EligibleCount);
+                        slide.sources.Add(opponent.SlideSource.ToString());
+                    }
+                    if (slide.firstAttack == 0 && demon.Move != null) slide.firstAttack = combatStep;
+                    if (slide.firstContact == 0 && player.Health < player.MaxHealth) slide.firstContact = combatStep;
+                }
                 if (trace.HasValue && combatStep > priorStep)
                     CheckTree(trace.Value);
                 if (tape != null && combatStep > priorStep)
                     tape.Add(command);
                 if (counter && trial != null && player.ActionVersion != playerVersion && player.Move?.Action == DuelAction.Quick)
                     trial.counterStarts++;
+                if ((counterThrust || readHistory != null) && player.ActionVersion != playerVersion && player.Phase == FighterPhase.Mikiri)
+                    trial.specialStarts++;
                 if (trial == null || trial.step == 0)
                     continue;
                 if (trial.tick == tick)
@@ -547,6 +654,15 @@ namespace DemonsWithin
                 if (trial.ticks <= 120)
                     trial.net120 = net;
             }
+            if (slide != null)
+            {
+                slide.steps = combatStep;
+                slide.maxLeft = player.MaxHealth;
+                slide.maxRight = demon.MaxHealth;
+                slide.left = player.Health;
+                slide.right = demon.Health;
+                return;
+            }
             if (trial != null)
             {
                 trial.finalPlayer = player.Health;
@@ -555,6 +671,7 @@ namespace DemonsWithin
                 {
                     trial.damageTaken = trial.before.demon.health - demon.Health;
                     trial.status = trial.exchange.Status.ToString();
+                    trial.strike = trial.exchange.Result.ToString();
                     trial.response = trial.exchange.Response.ToString();
                 }
                 return;
@@ -570,10 +687,7 @@ namespace DemonsWithin
             movement = command.movement;
             guard = command.block;
             if (command.press != DuelAction.None)
-            {
-                bufferedAction = command.press;
-                bufferTime = .16f;
-            }
+                BufferCombatAction(command.press);
             FixedUpdate();
         }
 

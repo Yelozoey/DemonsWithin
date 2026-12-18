@@ -35,6 +35,18 @@ namespace DemonsWithin
         public DuelActionAsset Dive, DiveLanding;
         public DuelJumpMotion Jump;
         public AnimationClip FallLoop, Hit;
+        public DuelJumpMotion[] LaunchRoots;
+
+        internal DuelJumpMotion LaunchRoot(DuelActionAsset action)
+        {
+            if (LaunchRoots == null || action == null || action.Space != ActionSpace.GroundLaunch ||
+                action.Motions.Count != 1 || action.Motions[0].Frame != 0) return null;
+            var clip = action.Motions[0].Clip;
+            foreach (var root in LaunchRoots)
+                if (root != null && root.Clip == clip && root.IsValid &&
+                    Mathf.Abs(root.Duration - clip.length) < .0001f) return root;
+            return null;
+        }
 
         public DuelActionAsset Launch(Vector2 input)
         {
@@ -59,6 +71,10 @@ namespace DemonsWithin
     {
         public DuelActionAsset[] Fight, PreciseRear, Avoid, Slide, Long;
         public DuelActionAsset Neutral, PreciseNeutral;
+        public DuelActionAsset StepLeft, StepRight;
+
+        internal DuelActionAsset Step(int cardinal) =>
+            cardinal == 1 ? StepRight : cardinal == 3 ? StepLeft : null;
     }
 
     [CreateAssetMenu(menuName = "Demons Within/Loadout")]

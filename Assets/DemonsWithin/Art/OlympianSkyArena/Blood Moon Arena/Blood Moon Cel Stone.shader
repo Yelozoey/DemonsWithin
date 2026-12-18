@@ -55,8 +55,8 @@ Shader "Sky Arena/Blood Moon Cel Stone"
             #pragma multi_compile_fragment _ _SHADOWS_SOFT _SHADOWS_SOFT_LOW _SHADOWS_SOFT_MEDIUM _SHADOWS_SOFT_HIGH
             #include "Packages/com.unity.render-pipelines.universal/ShaderLibrary/Lighting.hlsl"
 
-            #if defined(_BLOOD_MOON_SPILL)
             #include "Assets/DemonsWithin/Art/OlympianSkyArena/Blood Moon Arena/Blood Moon Lighting.hlsl"
+            #if defined(_BLOOD_MOON_SPILL)
             float4 _BloodMoonReflectionPlane;
             TEXTURE2D(_BloodMoonReflectionTexture);
             SAMPLER(sampler_BloodMoonReflectionTexture);
@@ -208,6 +208,25 @@ Shader "Sky Arena/Blood Moon Cel Stone"
             }
             #endif
 
+            float4 _DuelBraziers[4];
+
+            half3 AmberGlow(float3 position, half3 normal, half3 eye)
+            {
+                float glow = 0;
+                [unroll] for(int i=0; i<4; ++i)
+                {
+                    float3 path = _DuelBraziers[i].xyz-position;
+                    float distanceSq = dot(path,path);
+                    float3 dir = path * rsqrt(distanceSq+.05);
+                    float light = .21+.79*saturate(dot(normal,dir));
+                    float shimmer = .94 + .06*sin(11.6*_Time.y+i*4.35);
+                    float gleam = saturate(dot(reflect(-eye,normal),dir));
+                    glow += (light+pow(gleam,18)*2.2) * shimmer *
+                        saturate(1-distanceSq/40) * _DuelBraziers[i].w/(1+1.16*distanceSq);
+                }
+                return glow*half3(.92,.191,.039);
+            }
+
             half4 StoneFragment(Varyings input) : SV_Target
             {
                 half3 normal = normalize(input.normalWS);
@@ -258,6 +277,27 @@ Shader "Sky Arena/Blood Moon Cel Stone"
                     half3 indirect = SAMPLE_GI(input.lightmapUV, 0, normal);
                     color += _BaseColor.rgb * indirect * .70h;
                 #endif
+                // Indigo stone in the shadows, rose where the moon catches the polish.
+                float2 p = input.positionWS.xz;
+                float2 vein = float2(p.x*.87+p.y*.32,p.x*.41-p.y*.75);
+                float3 reflectedSky = reflect(-view,normal);
+                float moon = saturate(dot(reflectedSky,half3(-.296,.15,.943)));
+                half floorPlane = smoothstep(.79,.99,normal.y);
+                half patina = PigmentNoise(vein*.89+pigments*.64);
+                float mineral = PigmentNoise(vein*2.2+patina*1.37);
+                float stratum = abs(patina+.196*mineral-.61);
+                float width = max(.003,fwidth(stratum));
+                half gold = (1-smoothstep(.001,.003+width,stratum)) * saturate(.012/width) *
+                    smoothstep(.25,.76,mineral);
+                half shade = smoothstep(.11,.86,patina*.72+mineral*.28);
+                color = color*lerp(half3(.53,.65,1.12),half3(.78,.66,.96),shade);
+                color += floorPlane * (gold*half3(.050,.021,.012) +
+                    half3(.026,.035,.069)*glancing*glancing*(.34+shade*.83));
+                color += half3(.45,.061,.031) * pow(moon,16) * (.41+.84*mineral)*floorPlane;
+                color += half3(.17,.056,.037)*pow(moon,4)*smoothstep(.15,.85,glancing)*vertical;
+                color += half3(.012,.008,.028) * smoothstep(6,22,length(input.positionWS-GetCameraPositionWS()));
+                color += AmberGlow(input.positionWS,normal,view);
+                color += DuelBounce(input.positionWS,normal)*.39;
                 #if defined(_STONE_POLISH)
                     color += SunReflection(input.positionWS,normal,view,key);
                 #endif

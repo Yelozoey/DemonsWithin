@@ -8,7 +8,8 @@ namespace DemonsWithin
     {
         private const string WindResources = "AttackWind/";
         private readonly Dictionary<DuelFighter, PlainFxEmitter> emitters = new(2);
-        private readonly List<(DuelFighter Fighter, StrikeWind Wind, int Version)> pendingSwings = new(2);
+        private readonly List<(DuelFighter Fighter, StrikeWind Wind, int Version, DuelStyleEffects.Form Form, int Strike)> pendingSwings = new(2);
+        private DuelStyleEffects styleEffects;
         private PlainMove strike, kick, uppercut, heel;
 
         private void BindWind(DuelFighter player, DuelFighter opponent)
@@ -23,6 +24,7 @@ namespace DemonsWithin
                 Debug.LogError("The Rollshade Plain combat prefab or move profiles are missing.", this);
                 return;
             }
+            styleEffects = DuelStyleEffects.Create(transform, view);
             Attach(player);
             Attach(opponent);
 
@@ -35,6 +37,7 @@ namespace DemonsWithin
                 emitter.BeginCast();
                 emitters.Add(fighter, emitter);
                 fighter.SwingReached += QueueSwing;
+                if (Sound != null) fighter.SwingSoundReached += SwingSound;
             }
         }
 
@@ -46,16 +49,38 @@ namespace DemonsWithin
             _ => strike
         };
 
+        private void SwingSound(DuelFighter fighter, DuelActionAsset move)
+        {
+            if (isActiveAndEnabled) Sound?.Swing(fighter, move, styleEffects?.Resolve(fighter, move) ?? default);
+        }
+
         private void QueueSwing(DuelFighter fighter, DuelActionAsset move)
         {
             StrikeWind wind = move.ResolveWind();
             if (isActiveAndEnabled && wind != StrikeWind.Off)
-                pendingSwings.Add((fighter, wind, fighter.ActionVersion));
+            {
+                var form = styleEffects?.Resolve(fighter, move) ?? default;
+                pendingSwings.Add((fighter, wind, fighter.ActionVersion, form,
+                    move.StrikeIndexAt(fighter.ActionFrame)));
+            }
+        }
+
+        internal void WithdrawSwing(DuelFighter actor, int version, int strike, StrikeResult result)
+        {
+            // A fixed step may both cross the wind marker and resolve a
+            // defence before LateUpdate. Do not draw a fresh attack on top.
+            for (int i=pendingSwings.Count-1; i>=0; --i)
+            {
+                var queued = pendingSwings[i];
+                if (queued.Fighter == actor && queued.Version == version && queued.Strike == strike)
+                    pendingSwings.RemoveAt(i);
+            }
+            styleEffects?.Dissipate(actor, version, strike, result);
         }
 
         private void ShowPendingSwings()
         {
-            foreach (var (fighter, wind, version) in pendingSwings)
+            foreach (var (fighter, wind, version, form, index) in pendingSwings)
             {
                 if (fighter.ActionVersion != version || !emitters.TryGetValue(fighter, out PlainFxEmitter emitter))
                     continue;
@@ -75,6 +100,11 @@ namespace DemonsWithin
                     end = limb;
                     side = Vector3.Dot(limb - pose.position, right) >= 0f ? -1 : 1;
                 }
+                if (form != DuelStyleEffects.Form.None)
+                {
+                    styleEffects.Swing(form, fighter, pose, end, wind, index);
+                    continue;
+                }
                 emitter.Swing(profile, Beat(profile, PlainCueKind.Swing, PlainHitRole.First, side), origin, end, forward,
                     Vector3.Distance(origin, end));
             }
@@ -83,9 +113,11 @@ namespace DemonsWithin
                 emitter.Advance(Time.deltaTime);
         }
 
-        private void PlayRollshadeImpact(DuelFighter attacker, CharacterController target, DuelActionAsset move,
-            ImpactCue cue, Vector3 contact)
+        private void PlayStrikeImpact(DuelFighter attacker, CharacterController target, DuelActionAsset move,
+            ImpactCue cue, Vector3 contact, Vector3 origin, int strikeIndex)
         {
+            if (styleEffects != null && styleEffects.Impact(attacker, move, contact, origin, cue == ImpactCue.Heavy, strikeIndex))
+                return;
             if (!emitters.TryGetValue(attacker, out PlainFxEmitter emitter))
                 return;
             PlainMove profile = WindProfile(move.ResolveWind());
@@ -110,7 +142,7 @@ namespace DemonsWithin
         private static PlainBeat Beat(PlainMove profile, PlainCueKind cue, PlainHitRole role, int side) =>
             new(0f, cue, role, PlainPush.Forward, profile.power, profile.size * .82f, .56f, side);
 
-        private static bool TryStrikeLimb(DuelFighter fighter, bool foot, Vector3 forward, out Vector3 position)
+        internal static bool TryStrikeLimb(DuelFighter fighter, bool foot, Vector3 forward, out Vector3 position)
         {
             position = default;
             Animator animator = fighter.GetComponent<FighterPresentation>()?.VisualAnimator;
@@ -127,16 +159,22 @@ namespace DemonsWithin
 
         private void ClearWind()
         {
+            contacts.Clear();
             pendingSwings.Clear();
+            styleEffects?.Clear();
             foreach (PlainFxEmitter emitter in emitters.Values)
                 emitter.BeginCast();
         }
 
         private void ReleaseWind()
         {
+            styleEffects?.Release();
             foreach (DuelFighter fighter in emitters.Keys)
                 if (fighter != null)
+                {
                     fighter.SwingReached -= QueueSwing;
+                    fighter.SwingSoundReached -= SwingSound;
+                }
         }
     }
 }

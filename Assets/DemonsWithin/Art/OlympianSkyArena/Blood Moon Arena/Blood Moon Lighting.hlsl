@@ -5,6 +5,19 @@
 #define BLOOD_MOON_OUTER_RADIUS 3.44
 #define BLOOD_MOON_RIM_RADIUS 3.59
 
+// Linear RGB, shared by the character and stage shaders. Intensity is zero
+// outside combat. The pulse is positioned at the resolved point of contact.
+float4 _DuelImpactLight;
+float4 _DuelImpactPoint;
+half3 DuelBounce(float3 positionWS, half3 normal)
+{
+    float3 toward = _DuelImpactPoint.xyz-positionWS;
+    float d = dot(toward,toward);
+    float facing = saturate(dot(toward,normal)*rsqrt(d+.012));
+    return _DuelImpactLight.rgb * ((.16+.84*facing) *
+        saturate(1-d*.12) / (1+d*3.1));
+}
+
 float BloodMoonEyeDistance(float2 coordinate)
 {
     float x = abs(coordinate.x);

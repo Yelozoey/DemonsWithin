@@ -15,6 +15,7 @@ namespace DemonsWithin
         internal bool IsSliding { get; private set; }
         internal DuelTacticMove DirectionalDodgeMove { get; private set; }
         internal Vector3 DodgeDirection => dodgeDirection;
+        internal Vector3 DodgeOrigin { get; private set; }
 
         private bool CanCounterAfterDodge => dodgeCounterQueued && PerfectDodge && actionTime + .0001f >= DodgeTravelEnd;
 
@@ -45,20 +46,23 @@ namespace DemonsWithin
             (float)CurrentAction.Length / CurrentAction.Rate - DodgeStartTime);
 
         private bool TryDirectionalDodge(DuelFighter opponent, Vector3 forward, Vector3 wish, bool longDodge, bool sprint,
-            bool slideOnly = false)
+            bool slideOnly = false, bool? committedEvasion = null)
         {
             DuelDodgeMoves moves = Loadout.Dodges;
             if (moves == null)
                 return false;
 
             bool neutral = wish.sqrMagnitude < .01f;
-            DuelActionAsset attack = opponent.Move;
-            bool threat = HasDirectionalDodgeThreat(opponent);
+            // A bot already chose its footwork before either motor ran. The other motor may have
+            // started a new attack this step. Never promote the chosen clip or reserve a perfect
+            // dodge from that unseen attack. Actual contact still uses the same collision rules.
+            bool automatic = !committedEvasion.HasValue;
+            bool threat = committedEvasion ?? (automatic && HasDirectionalDodgeThreat(opponent));
             Vector3 direction = neutral ? -forward : wish.normalized;
             int heading = DuelAnimationProfile.Heading(new Vector2(
                 Vector3.Dot(direction, Vector3.Cross(Vector3.up, forward)), Vector3.Dot(direction, forward)));
             int cardinal = (heading + 1) / 2 % 4;
-            bool precise = threat && opponent.SecondsUntilStrike <= PerfectDodgeSeconds;
+            bool precise = automatic && threat && opponent.SecondsUntilStrike <= PerfectDodgeSeconds;
             bool sliding = slideOnly || !longDodge && sprint && !neutral;
 
             DuelActionAsset clip;
@@ -86,7 +90,11 @@ namespace DemonsWithin
             }
             else
             {
-                clip = At(moves.Avoid, cardinal);
+                // A planned lateral step has its own short, authored path.
+                // It is selected from the intent alone. Player free movement,
+                // long dodge, slide and reactive evasion keep their normal sets.
+                clip = committedEvasion == false && heading is 2 or 6 ? moves.Step(cardinal) : null;
+                if (clip == null) clip = At(moves.Avoid, cardinal);
                 distance = 1.1f;
                 travel = .25f;
             }
@@ -98,9 +106,11 @@ namespace DemonsWithin
                 threat ? DuelTacticMove.FightAvoid : DuelTacticMove.Avoid;
             int angle = longDodge || sliding || sprint || !threat ? cardinal * 90 : neutral ? 180 : heading * 45;
             dodgeDirection = direction;
+            DodgeOrigin = transform.position;
             dodgeFacingOffset = -angle;
             transform.rotation = Quaternion.LookRotation(Quaternion.Euler(0f, dodgeFacingOffset, 0f) * direction);
-            if (threat && attack.HitBoxForStrike(opponent.strikeIndex).Intersects(opponent.transform, motor))
+            if (automatic && threat && opponent.Move is DuelActionAsset attack &&
+                attack.HitBoxForStrike(opponent.strikeIndex).Intersects(opponent.transform, motor))
             {
                 dodgeThreat = opponent;
                 dodgeThreatAction = opponent.ActionVersion;

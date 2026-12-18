@@ -260,11 +260,15 @@ Shader "DemonsWithin/Blood Moon Fighter"
                 }
             }
 
-            half rimSide = smoothstep(.26,.71,dot(meshNormal,_RimDirection.xyz));
-            half rim = smoothstep(.89,.985,1 - saturate(dot(meshNormal,view))) * rimSide;
-            half rimWeight = _SurfaceKind > 1.5h && _SurfaceKind < 3.5h ? .35h : .13h;
-            half3 rimColor = min(pigment*.23h + half3(.11,.049,.070),half3(.35,.20,.25));
-            color += rimColor * _CharacterRimTint.rgb * rim * rimWeight;
+            half rimSide = smoothstep(-.18,.70,dot(meshNormal,_RimDirection.xyz));
+            half glancing = 1-saturate(dot(meshNormal,view));
+            half rim = smoothstep(.54,.89,glancing)*rimSide;
+            half cool = smoothstep(.65,.96,glancing) *
+                smoothstep(.13,.68,dot(meshNormal,half3(.44,.36,-.81)));
+            half rimWeight = _SurfaceKind < 1.5h ? .53h : _SurfaceKind < 3.5h ? 1.06h : .88h;
+            half3 rimColor = min(pigment*.29h + half3(.247,.099,.081),half3(.57,.34,.28));
+            color += (rimColor * _CharacterRimTint.rgb * rim + cool*half3(.074,.124,.224)) * rimWeight;
+            color += DuelBounce(input.positionWS,meshNormal) * (pigment*.49h+.26h);
 
             float2 ground = input.positionWS.xz;
             half ember = exp2(-4.4 * BloodMoonSigilDistance(ground)) *

@@ -26,6 +26,8 @@ Shader "Sky Arena/Blood Moon Contact Shadow"
             float4 _RightContact;
             float4 _Fallback;
             float4 _SoleAxes;
+            float4 _CasterAxis[12];
+            float4 _CasterShape[12];
             CBUFFER_END
 
             struct Varyings
@@ -60,8 +62,21 @@ Shader "Sky Arena/Blood Moon Contact Shadow"
                 float2 body = (input.worldXZ-_Fallback.xy) / max(_Fallback.w,.001);
                 body.y *= 1.22;
                 half fallback = _Fallback.z * .31 * (1 - smoothstep(.01,.98,dot(body,body)));
-                half opacity = 1 - (1-a)*(1-b)*(1-fallback);
-                return half4(.018,.005,.010,opacity);
+                // The strongest limb wins where projected capsules join. A product
+                // blend would leave dark seams around shoulders, knees and elbows.
+                float occlusion = 0;
+                [unroll]
+                for (int i=0; i<12; ++i)
+                {
+                    float4 axis = _CasterAxis[i];
+                    float4 shape = _CasterShape[i];
+                    float2 w = input.worldXZ - axis.xy;
+                    float2 nearest = axis.zw * saturate(dot(w,axis.zw) * shape.x);
+                    float edge = saturate((length(w-nearest)-shape.y)*shape.z);
+                    occlusion = max(occlusion,shape.w*(1-edge*edge*(3-2*edge)));
+                }
+                half opacity = 1 - (1-a)*(1-b)*(1-fallback)*(1-occlusion);
+                return half4(.010,.004,.023,opacity);
             }
             ENDHLSL
         }

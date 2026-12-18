@@ -39,7 +39,7 @@ namespace DemonsWithin
             cameraSettingsTitle ??= new GUIStyle(title) { fontSize = Mathf.RoundToInt(18 * DuelHotUpdate.Ui.FontScale) };
             cameraSettingsHint ??= new GUIStyle(label) { fontSize = Mathf.RoundToInt(12 * DuelHotUpdate.Ui.FontScale), wordWrap = true };
             float width = Mathf.Min(340f, Screen.width - 32f);
-            const float height = 252f;
+            const float height = 282f;
             float afterCombatHud = comboTraining ? (showDetails ? 180f : 148f) : (showDetails ? 250f : 128f);
             float top = Mathf.Min(afterCombatHud, Mathf.Max(8f, Screen.height - height - 80f));
             var rect = new Rect(16f, top, width, height);
@@ -58,7 +58,8 @@ namespace DemonsWithin
                 Sprint = CameraSlider(DuelUi.Text("camera.sprint", "Sprint"), settings.Sprint, 25f, 85f, 1f, "0°"),
                 Locked = CameraSlider(DuelUi.Text("camera.locked", "Locked"), settings.Locked, 25f, 85f, 1f, "0°"),
                 Response = CameraSlider(DuelUi.Text("camera.response", "FOV response"), settings.Response, .5f, 18f, 10f, "0.0"),
-                ModeBlend = CameraSlider(DuelUi.Text("camera.blend", "Mode blend"), settings.ModeBlend, 0f, 1.5f, 20f, "0.00 s")
+                ModeBlend = CameraSlider(DuelUi.Text("camera.blend", "Mode blend"), settings.ModeBlend, 0f, 1.5f, 20f, "0.00 s"),
+                Impact = CameraSlider(DuelUi.Text("camera.impact", "打击镜头"), settings.Impact, 0f, 1f, 10f, "0%")
             };
             if (!edited.Equals(settings))
                 rig.SetFovSettings(edited);

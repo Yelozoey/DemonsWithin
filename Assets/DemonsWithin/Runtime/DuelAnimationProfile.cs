@@ -28,6 +28,11 @@ namespace DemonsWithin
     {
         public GameObject PreviewModel;
         public AnimationClip Idle, CombatIdle, CombatToIdle;
+        public AnimationClip TurnLeft90, TurnRight90, TurnLeft180, TurnRight180;
+
+        internal AnimationClip TurnClip(float angle) => Mathf.Abs(angle) >= 135f
+            ? angle < 0 ? TurnLeft180 : TurnRight180
+            : angle < 0 ? TurnLeft90 : TurnRight90;
         public List<AnimationClip> DirectAttackRecovery = new();
         public LocomotionClips Forward, Back, Left, Right, Run;
         public LocomotionClips ForwardRight, BackRight, BackLeft, ForwardLeft;

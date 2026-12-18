@@ -7,11 +7,41 @@ namespace DemonsWithin
     {
         private const float LiftThreshold = .035f;
         private const float Gravity = 10.5f;
-        private const float AirHitHoldSeconds = .7f;
+        // Both fighters connected on the same simulation step. With no carrier to
+        // follow, a launcher still pops the opponent up but cannot earn hang time.
+        internal static float UnpairedLift(float authoredSpeed) =>
+            Mathf.Min(authoredSpeed, Mathf.Sqrt(2f * Gravity * .46f));
+        private const float MaxJuggleSegment = 1.85f;
+        private const float FollowupContactGrace = .52f;
         private const float AirTurnSmoothTime = .16f;
         private const float AirTurnSpeed = 190f;
         private const float DiveTurnSpeed = 720f;
         private float verticalSpeed;
+        private DuelFighter landingRival;
+        private Vector3 landingExit;
+
+        private Vector3 SteerLanding(Vector3 travel, float delta)
+        {
+            var other = landingRival;
+            Vector3 gap = Planar(transform.position - other.transform.position);
+            float clearance = CapsuleRadius + other.CapsuleRadius + .06f;
+            float top = other.transform.TransformPoint(other.motor.center).y +
+                .5f * other.motor.height * other.transform.lossyScale.y;
+            float sole = transform.TransformPoint(motor.center).y - .5f * motor.height * transform.lossyScale.y;
+            if (sole + travel.y > top + .55f || sole < top - clearance ||
+                (gap + Planar(travel)).sqrMagnitude >= clearance * clearance)
+            {
+                landingExit = Vector3.zero;
+                return travel;
+            }
+
+            // Pick one exit on descent, so opposite steering cannot pin the capsule on a head.
+            if (landingExit == Vector3.zero)
+                landingExit = gap.sqrMagnitude > .01f ? gap.normalized :
+                    Planar(travel).sqrMagnitude > .0001f ? Planar(travel).normalized : -other.transform.forward;
+            Vector3 escape = landingExit * clearance - gap;
+            return Vector3.up * travel.y + Vector3.ClampMagnitude(escape, 6f * delta);
+        }
         private float rootJumpTime = -1f;
         private bool rootJumpInterrupted;
         private Quaternion rootJumpHeading;
@@ -24,7 +54,9 @@ namespace DemonsWithin
         private DuelFighter juggleSource;
         private int juggleHitActionVersion;
         private float juggleHoldRemaining;
+        private float juggleAge;
         private DuelFighter airChainTarget;
+        private DuelFighter diveRival;
         private float airWindowAfterAction;
         private bool endsAirBranch;
         private DuelActionAsset previousAirMove;
@@ -41,8 +73,21 @@ namespace DemonsWithin
         internal event Action<Vector3, Vector3> Jumped;
         internal event Action<Vector3, Vector3> AirDiveLanded;
         private bool AwaitingAirChainWindow => airWindowAfterAction > 0f;
-        private bool UsesPostActionAirChain => AwaitingAirChainWindow || styleChain && Move?.Space == ActionSpace.Air;
+        // A planned launcher may buffer an input, but only a confirmed lift earns hang time.
+        private bool PreparingLaunch => AirStyle != null && Move?.Space == ActionSpace.GroundLaunch;
+        private bool UsesPostActionAirChain => PreparingLaunch || AwaitingAirChainWindow || styleChain && Move?.Space == ActionSpace.Air;
         private bool HoldingAirChainHeight => AirWindow > 0f || AwaitingAirChainWindow;
+        internal bool CarryingAirTarget => airChainTarget != null && airChainTarget.juggleSource == this &&
+            airChainTarget.IsAirborne && HoldingAirChainHeight;
+        internal bool CarriedByHit => juggleSource != null && CanFollowJuggleSource();
+        internal bool RecoveringFromFailedLaunch => IsAirborne && Phase == FighterPhase.Recovery && CurrentAction == null;
+        internal bool CanBufferAirInput(DuelAction input) => (PreparingLaunch || AwaitingAirChainWindow) &&
+            (input == DuelAction.Quick || DuelCombo.IsBranchInput(input));
+        internal bool ConfirmedAirLink(int sourceVersion) => CarryingAirTarget &&
+            airChainTarget.juggleHitActionVersion == sourceVersion;
+        internal bool ReadyForAirLink(int sourceVersion, DuelAction input) =>
+            ActionVersion == sourceVersion + 1 && CanAct && IsAirborne &&
+            ConfirmedAirLink(sourceVersion) && AirContinuation(input)?.To != null;
         private bool IsAirDiving => IsAirborne && CurrentAction != null && CurrentAction == Loadout.Air?.Dive;
         internal bool AirDiveLooping => IsAirDiving && ActionFrame + FrameTolerance >= CurrentAction.Motions[1].Frame;
 
@@ -77,7 +122,7 @@ namespace DemonsWithin
             transform.Rotate(0f, Mathf.Clamp(Mathf.DeltaAngle(yaw, next), -limit, limit), 0f, Space.Self);
         }
 
-        private bool TryStartAirDive(Vector3 wish)
+        private bool TryStartAirDive(Vector3 wish, DuelFighter target)
         {
             var air = Loadout.Air;
             var dive = air?.Dive;
@@ -86,7 +131,9 @@ namespace DemonsWithin
                 !PrepareDiveMotion(dive))
                 return false;
 
+            bool linked = CarryingAirTarget || Move?.Space == ActionSpace.Air && strikeResult == StrikeResult.Hit;
             ClearAirRoute();
+            diveRival = linked ? target : null;
             ClearAirHitHold();
             verticalSpeed = 0f;
             styleChain = false;
@@ -137,6 +184,8 @@ namespace DemonsWithin
                     DiveTurnSpeed * (to - from) / CurrentAction.Rate);
         }
 
+        private float DiveClearance(DuelFighter other) => Mathf.Max(1.07f, CapsuleRadius + other.CapsuleRadius + .14f);
+
         private void StepAirDive(float delta)
         {
             var motion = CurrentAction.Motions[0];
@@ -161,6 +210,19 @@ namespace DemonsWithin
                 diveDownSpeed = nextDownSpeed;
             }
             verticalSpeed = travel.y / Mathf.Max(.0001f, delta);
+            if (diveRival != null && diveRival.Phase != FighterPhase.Down)
+            {
+                // A confirmed aerial string can finish in front of the rival. Remove only
+                // excess forward travel, retaining gravity, manual redirection and free dives.
+                Vector3 offset = Planar(diveRival.transform.position - transform.position);
+                float distance = offset.magnitude;
+                if (distance > .01f && distance < 2.7f)
+                {
+                    Vector3 axis = offset / distance;
+                    float extra = Vector3.Dot(travel, axis) - Mathf.Max(0f, distance - DiveClearance(diveRival));
+                    if (extra > 0f) travel -= extra * axis;
+                }
+            }
             CollisionFlags contacts = MoveCapsule(travel, delta, animatedHeight: true);
             if ((contacts & CollisionFlags.Below) == 0 || time + delta + FrameTolerance < diveReleaseTime)
                 return;
@@ -242,6 +304,21 @@ namespace DemonsWithin
         private bool CanBeginInSpace(DuelActionAsset move) =>
             move.Space == ActionSpace.Air ? IsAirborne : !IsAirborne;
 
+        internal DuelAction LegalAirEcho(DuelActionAsset clip, float distance)
+        {
+            if (clip == null || !IsAirborne || IsAirDiving || distance > clip.Reach + .12f) return DuelAction.None;
+            if (clip.Action == DuelAction.AirDive)
+                return clip == Loadout.Air?.DiveLanding && (CarryingAirTarget ||
+                    Move?.Space == ActionSpace.Air && strikeResult == StrikeResult.Hit)
+                    ? DuelAction.AirDive : DuelAction.None;
+            if (!CanAct || !CarryingAirTarget || AirWindow <= 0f || AirStyle == null) return DuelAction.None;
+            if (AirContinuation(DuelAction.Quick)?.To == clip) return DuelAction.Quick;
+            if (AirContinuation(DuelAction.Branch)?.To == clip) return DuelAction.Branch;
+            if (AirContinuation(DuelAction.BranchLeft)?.To == clip) return DuelAction.BranchLeft;
+            if (AirContinuation(DuelAction.BranchRight)?.To == clip) return DuelAction.BranchRight;
+            return DuelAction.None;
+        }
+
         private ComboLink AirContinuation(DuelAction input)
         {
             if (AirWindow <= 0f || previousAirMove == null)
@@ -254,26 +331,28 @@ namespace DemonsWithin
             return link;
         }
 
-        private void AdvanceAirRoute(DuelActionAsset move, DuelStyle starterStyle = null)
+        private void AdvanceAirRoute(DuelActionAsset move, DuelStyle starterStyle = null, bool linked = false)
         {
             if (move.Space == ActionSpace.GroundLaunch)
             {
                 AirStyle = System.Array.Find(Loadout.Styles, style => style?.Launch == move);
                 airChainTarget = null;
                 AirWindow = 0f;
-                airWindowAfterAction = AirStyle != null ? roundRules.AirOpenerWindow : 0f;
+                airWindowAfterAction = 0f;
             }
             else if (move.Space == ActionSpace.Air)
             {
                 if (starterStyle != null)
                     AirStyle = starterStyle;
-                airWindowAfterAction = AirWindow > 0f ? roundRules.AirFollowupWindow : 0f;
+                // Only an authored continuation may renew height. Repeated free swings cannot fly.
+                airWindowAfterAction = linked ? roundRules.AirFollowupWindow : 0f;
                 AirWindow = 0f;
             }
         }
 
         private void ClearAirRoute()
         {
+            diveRival = null;
             AirStyle = null;
             AirWindow = airWindowAfterAction = 0f;
             previousAirMove = null;
@@ -295,6 +374,22 @@ namespace DemonsWithin
             verticalSpeed = Mathf.Max(verticalSpeed, speed);
         }
 
+        internal void RecoverFailedLaunch()
+        {
+            // The first contact frame precedes takeoff on all four styles. In that case
+            // go straight to the grounded recovery, without manufacturing a jump.
+            if (!IsAirborne)
+            {
+                LandFromFlight();
+                return;
+            }
+            // Leave the attack clip and discard its queued root delta. Stay committed
+            // until floor contact, so a buffered attack or dive cannot restart the lift.
+            ClearAirRoute();
+            BeginAction(null, FighterPhase.Recovery);
+            verticalSpeed = Mathf.Min(verticalSpeed, -3.2f);
+        }
+
         internal void FollowAirHit(DuelFighter attacker)
         {
             if (!IsAirborne || Phase == FighterPhase.Down)
@@ -305,13 +400,28 @@ namespace DemonsWithin
                 float heightError = attacker.transform.position.y - transform.position.y;
                 verticalSpeed = attacker.verticalSpeed + Mathf.Clamp(heightError * 3f, -2.4f, 2.4f);
             }
-            if (attacker.HoldingAirChainHeight)
+            if (attacker.PreparingLaunch)
+                attacker.airWindowAfterAction = attacker.roundRules.AirOpenerWindow;
+            if (attacker.HoldingAirChainHeight && attacker.Move is DuelActionAsset move)
             {
+                // On contact, end recovery at the actual link gate, never before the final strike.
+                var next = attacker.Loadout.StyleChains.AirLink(move, DuelAction.Quick, StrikeResult.Hit);
+                if (next == null || attacker.endsAirBranch)
+                {
+                    attacker.airWindowAfterAction = 0f;
+                    attacker.airChainTarget = null;
+                    verticalSpeed = Mathf.Min(verticalSpeed, 0f);
+                    return;
+                }
+                attacker.actionLengthOverride = Mathf.Clamp(next.OpenFrame, move.LastHitEnd, move.Length);
+                if (move.Space == ActionSpace.Air)
+                    attacker.verticalSpeed = .95f;
+                attacker.airChainTarget = this;
                 juggleSource = attacker;
                 juggleHitActionVersion = attacker.ActionVersion;
-                juggleHoldRemaining = AirHitHoldSeconds;
-                if (attacker.CurrentAction?.Space == ActionSpace.GroundLaunch)
-                    attacker.airChainTarget = this;
+                juggleAge = 0f;
+                juggleHoldRemaining = Mathf.Min(MaxJuggleSegment,
+                    attacker.ActionTimeRemaining + attacker.airWindowAfterAction + FollowupContactGrace);
             }
         }
 
@@ -324,7 +434,8 @@ namespace DemonsWithin
 
         private bool CanFollowJuggleSource()
         {
-            if (juggleSource == null || !juggleSource.HoldingAirChainHeight)
+            if (juggleSource == null || juggleSource.airChainTarget != this ||
+                !juggleSource.HoldingAirChainHeight || juggleSource.Phase == FighterPhase.Down)
                 return false;
             if (juggleSource.ActionVersion == juggleHitActionVersion || juggleSource.CurrentAction == null)
                 return true;
@@ -334,25 +445,32 @@ namespace DemonsWithin
                 !float.IsPositiveInfinity(juggleSource.SecondsUntilStrike);
         }
 
-        private Vector3 ConstrainAirChainTravel(Vector3 rootDelta)
+        private Vector3 ConstrainAirChainTravel(Vector3 rootDelta, float delta)
         {
-            if (!HoldingAirChainHeight || airChainTarget == null || !airChainTarget.IsAirborne ||
-                airChainTarget.Phase == FighterPhase.Down)
+            if (!CarryingAirTarget || airChainTarget.Phase == FighterPhase.Down)
                 return rootDelta;
-
-            if (CurrentAction?.Space == ActionSpace.GroundLaunch)
-                return Vector3.zero;
 
             Vector3 separation = Planar(airChainTarget.transform.position - transform.position);
             float distance = separation.magnitude;
             if (distance <= .001f)
                 return rootDelta;
 
-            // Clip the authored lunge along the launcher's target line without steering player input.
+            // Ease the attacker into striking range, using the capsule for the entire path.
+            // Do not move the victim horizontally or extend the hit box.
             Vector3 toward = separation / distance;
-            float stop = Mathf.Max(.86f, CapsuleRadius + airChainTarget.CapsuleRadius + .05f);
-            float excess = Mathf.Max(0f, Vector3.Dot(rootDelta, toward) - Mathf.Max(0f, distance - stop));
-            return rootDelta - toward * excess;
+            // A confirmed lift pairs the two bodies at arm's length. Keep the
+            // horizontal clearance independent from take-off and attack range.
+            float stop = Mathf.Max(.79f, CapsuleRadius + airChainTarget.CapsuleRadius + .08f);
+            if (distance > 2.7f || HasWallBetween(airChainTarget))
+            {
+                airChainTarget = null;
+                return rootDelta;
+            }
+            float error = distance - stop;
+            float step = Mathf.Clamp(error * (1f - Mathf.Exp(-9f * delta)), -1.2f * delta, 3.6f * delta);
+            float advance = Mathf.Clamp(Vector3.Dot(rootDelta, toward), step, Mathf.Min(4.5f * delta, Mathf.Max(step, error)));
+            Vector3 tangent = Vector3.ProjectOnPlane(rootDelta, toward);
+            return toward * advance + Vector3.ClampMagnitude(tangent, .85f * delta);
         }
 
         private void StepFlight(Vector3 planar, float delta)
@@ -371,6 +489,7 @@ namespace DemonsWithin
             {
                 carryTime = Mathf.Min(delta, juggleHoldRemaining);
                 juggleHoldRemaining -= carryTime;
+                juggleAge += carryTime;
             }
             float travelY;
             if (!blockedLift && CurrentAction?.Space == ActionSpace.GroundLaunch && CurrentAction.LaunchHeight != null &&
@@ -399,15 +518,20 @@ namespace DemonsWithin
             }
             else if (IsAirborne && HoldingAirChainHeight)
             {
-                travelY = 0f;
-                verticalSpeed = 0f;
+                // A short arc on contact, easing into descent when the player waits to continue.
+                float next = AirWindow > 0f ? Mathf.Max(-.85f, verticalSpeed - 2.8f * delta) :
+                    CarryingAirTarget && CurrentAction?.Space == ActionSpace.Air ?
+                        Mathf.Max(-.45f, verticalSpeed - 2.2f * delta) : 0f;
+                travelY = .5f * (verticalSpeed + next) * delta;
+                verticalSpeed = next;
             }
             else if (IsAirborne && carryTime > 0f && juggleSource.IsAirborne)
             {
-                float heightError = juggleSource.transform.position.y - beforeY;
+                float recoil = .16f * Mathf.Sin(Mathf.PI * Mathf.Clamp01(juggleAge / .38f));
+                float heightError = juggleSource.transform.position.y + recoil - beforeY;
                 float fallTime = delta - carryTime;
                 verticalSpeed = -Gravity * fallTime;
-                travelY = Mathf.Clamp(heightError * 8f, -4.2f, 4.2f) * carryTime + verticalSpeed * .5f * fallTime;
+                travelY = Mathf.Clamp(heightError * 13f, -6.5f, 8.6f) * carryTime + verticalSpeed * .5f * fallTime;
             }
             else if (IsAirborne)
             {
@@ -514,13 +638,17 @@ namespace DemonsWithin
 
         private void LandFromFlight()
         {
+            landingExit = Vector3.zero;
             IsAirborne = false;
             verticalSpeed = 0f;
             velocity = Vector3.zero;
             ClearAirRoute();
             ClearAirHitHold();
-            if (Phase is not (FighterPhase.Down or FighterPhase.Stagger or FighterPhase.Broken) && Loadout.Air?.Landing is DuelActionAsset landing)
-                BeginAction(landing, FighterPhase.Landing);
+            if (Phase is not (FighterPhase.Down or FighterPhase.Stagger or FighterPhase.Broken))
+            {
+                var landing = Loadout.Air?.Landing;
+                BeginAction(landing, landing != null ? FighterPhase.Landing : FighterPhase.Ready);
+            }
         }
 
         private static float LaunchHeight(DuelActionAsset action, float frame) =>

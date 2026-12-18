@@ -46,16 +46,19 @@ namespace DemonsWithin
             switch (cue)
             {
                 case BlinkCue.Depart:
+                    styleEffects?.Emit(DuelStyleEffects.Cue.Depart, position, fighter.transform.forward);
                     CaptureBlinkPose(fighter);
                     ScatterBlinkFlecks(position, fighter.transform.forward, false);
                     break;
                 case BlinkCue.Trace:
+                    styleEffects?.Emit(DuelStyleEffects.Cue.Trace, fighter.transform.position, position - fighter.transform.position);
                     ShowBlinkTrace(fighter.transform.position, position);
                     break;
                 case BlinkCue.Arrive:
                     ScatterBlinkFlecks(position, fighter.transform.forward, true);
                     if (fighter.TryGetSurfaceAt(position, out float surface))
                         position.y = surface;
+                    styleEffects?.Emit(DuelStyleEffects.Cue.Arrival, position, fighter.transform.forward);
                     BlinkVisual(Effect.BlinkRing, blinkFootRing, blinkAccent, position + Vector3.up * .037f,
                         Quaternion.identity, Vector3.one, .186f, .63f);
                     break;

@@ -38,9 +38,16 @@ namespace DemonsWithin
         private Vector2 movement;
         private bool guard, sprintHeld, walkHeld, resetPressed, showDetails, hideHud;
         private DuelAction bufferedAction;
+        private int airInputVersion = -1;
         private DuelAction quickPress = DuelAction.Quick;
         private float bufferTime;
+        private int breakDefenseVersion = -1;
+        private bool heldBreakReply;
+#if UNITY_EDITOR
+        private bool legacyBreakInput;
+#endif
         private float hitStopRemaining;
+        private readonly DuelHitString leftString = new(), rightString = new();
         private string lastExchange;
         private GUIStyle label;
         private GUIStyle title;
@@ -53,6 +60,9 @@ namespace DemonsWithin
         private DuelFighter finishingFighter;
         private int trainingChain, trainingBest, trainingHits;
         private bool roundCounted;
+        private int styleSlot;
+        private bool styleSaved;
+
         private bool quitPending, quitReady;
 
         public DuelFighter Player => player;
@@ -63,8 +73,16 @@ namespace DemonsWithin
         public string LastExchange => lastExchange ?? DuelUi.Text("combat.ready", "准备就绪");
         public DuelOpportunity LastOpportunity => observation?.LastOpportunity;
 
+        private void SaveStyle()
+        {
+            if (styleSlot == 0 || styleSaved || comboTraining || IsSpectating || filmPath != null || lucyDemo ||
+                opponent == null || player == null || !opponent.Imitating || opponent.Imitation.Count < 3) return;
+            styleSaved = DuelStyleMemory.Save(styleSlot, opponent.Imitation, player);
+        }
+
         private void Awake()
         {
+            (filmPath, openComparison) = DuelNavigation.ConsumeReplayEntry(gameObject.scene);
             comboTraining |= DuelNavigation.ConsumeTrainingEntry(gameObject.scene);
             InputActionAsset source = controls != null ? controls : Resources.Load<InputActionAsset>("DuelControls");
             if (source == null)
@@ -89,10 +107,16 @@ namespace DemonsWithin
             effects.Bind(duelCamera, player, demon);
         }
 
-        private void OnEnable() => input?.Enable();
+        private void OnEnable()
+        {
+            if (filmPath == null) input?.Enable();
+        }
 
         private void OnDisable()
         {
+            comparisonHud?.Visible(false);
+            SaveStyle();
+            SaveFilm();
             EndPause(restoreInput: false);
             CloseCameraSettings();
             input?.Disable();
@@ -130,8 +154,15 @@ namespace DemonsWithin
                 enabled = false;
                 return;
             }
+            if (filmPath != null)
+            {
+                StartPlayback();
+                return;
+            }
             if (IsSpectating)
                 ConfigureSpectator();
+            else if (!comboTraining)
+                styleSlot = DuelStyleMemory.Selected;
             ResetDuel();
 #if UNITY_WEBGL && !UNITY_EDITOR
             Debug.Log($"[DuelWeb] arena={gameObject.scene.name} training={comboTraining} player={player.MaxHealth} demon={demon.MaxHealth} rules={DuelHotUpdate.Rules.Version}");
@@ -158,13 +189,16 @@ namespace DemonsWithin
 
         private bool OnQuitRequested()
         {
+            SaveStyle();
             if (quitReady)
                 return true;
             if (quitPending)
                 return false;
 
             string path = RecordUnfinishedRound("quit");
-            if (path == null)
+            if (opponent != null && opponent.Tactics.PerMove)
+                opponent.Tactics.Stop("Quit", combatStep);
+            if (path == null && !DuelMoveReport.Saving)
                 return true;
 
             quitPending = true;
@@ -175,13 +209,34 @@ namespace DemonsWithin
 
         private IEnumerator QuitAfterUpload(string path)
         {
-            yield return DuelTelemetry.TryUploadBeforeQuit(path);
+            if (path != null) yield return DuelTelemetry.TryUploadBeforeQuit(path);
+            // Keep the launcher and its loopback model alive for the last move.
+            double deadline = Time.realtimeSinceStartupAsDouble + 4.0;
+            while (DuelMoveReport.Saving && Time.realtimeSinceStartupAsDouble < deadline)
+                yield return null;
             quitReady = true;
             Application.Quit();
         }
 
+        private void ReplayRound(bool compare = false)
+        {
+            if (loadingReplay || !Finished || roundReplay == null) return;
+            if (!File.Exists(roundReplay))
+            {
+                roundReplay = null;
+                return;
+            }
+            loadingReplay = DuelNavigation.ReplayLastFight(roundReplay, compare && comparisons.Count > 0);
+        }
+
         private void Update()
         {
+            CollectFilmSave();
+            if (filmPath != null)
+            {
+                UpdatePlayback();
+                return;
+            }
             if (quitPending)
                 return;
             if (Pressed("ReleaseCursor"))
@@ -194,6 +249,16 @@ namespace DemonsWithin
             }
             if (paused || pauseInputFrame == Time.frameCount)
                 return;
+            if (loadingReplay) return;
+            if (Finished && UseMatchHud && !hideHud && roundReplay != null && Keyboard.current is { } keys)
+            {
+                bool compare = comparisons.Count > 0 && keys.mKey.wasPressedThisFrame;
+                if (compare || keys.pKey.wasPressedThisFrame)
+                {
+                    ReplayRound(compare);
+                    return;
+                }
+            }
 
             if (Pressed("ToggleHud"))
             {
@@ -245,8 +310,19 @@ namespace DemonsWithin
                 rig.SetLocked(!rig.LockRequested);
             if (Pressed("Details"))
                 showDetails = !showDetails;
+            if (comboTraining && !cameraSettingsOpen && Pressed("Adaptation"))
+            {
+                CyclePractice();
+                return;
+            }
             if (!comboTraining && !cameraSettingsOpen && Keyboard.current?.f6Key.wasPressedThisFrame == true)
                 showTree = !showTree;
+            if (!comboTraining && !cameraSettingsOpen && showTree && !hideHud &&
+                Keyboard.current?.f7Key.wasPressedThisFrame == true)
+                ToggleLocalSlideRule();
+            if (!comboTraining && !IsSpectating && !cameraSettingsOpen && showTree && !hideHud &&
+                Keyboard.current?.f8Key.wasPressedThisFrame == true)
+                opponent.ImitationEnabled = !opponent.ImitationEnabled;
             if (!comboTraining && Pressed("Adaptation"))
             {
                 opponent.CycleMode(combatStep);
@@ -279,13 +355,54 @@ namespace DemonsWithin
                         recording.RecordInput(combatStep, bufferedAction.ToString(), "Superseded");
                     recording.RecordInput(combatStep, action.ToString(), "Buffered");
                 }
-                bufferedAction = action;
-                bufferTime = 0.16f;
+                BufferCombatAction(action);
                 break;
             }
         }
 
         private bool Pressed(string action) => input.FindAction(action)?.WasPressedThisFrame() == true;
+
+        private bool RecoveringFromBreakCounter => player.ActionVersion == breakDefenseVersion &&
+            player.Phase is FighterPhase.Parry or FighterPhase.Mikiri;
+
+        private void BufferCombatAction(DuelAction action)
+        {
+            bufferedAction = action;
+            airInputVersion = player.CanBufferAirInput(action) ? player.ActionVersion : -1;
+            bufferTime = airInputVersion >= 0 ? .46f : .16f;
+            // Only an explicit primary attack AFTER the successful defense can wait for recovery.
+            heldBreakReply = action == DuelAction.Quick && !guard && demon.IsPostureBroken &&
+                RecoveringFromBreakCounter && !player.IsAirborne && !Finished;
+#if UNITY_EDITOR
+            if (legacyBreakInput) heldBreakReply = false;
+#endif
+        }
+
+        // An early tap may survive this hit's recovery, never the following
+        // attack. Only a confirmed link can extend the normal buffer duration.
+        private void CheckAirInput()
+        {
+            if (airInputVersion < 0) return;
+            if (bufferedAction == DuelAction.None) { airInputVersion = -1; return; }
+            if (!Finished && player.ActionVersion == airInputVersion && player.CanBufferAirInput(bufferedAction))
+                return;
+            if (!Finished && player.ReadyForAirLink(airInputVersion,bufferedAction))
+            {
+                airInputVersion = -1;
+                bufferTime = Time.fixedDeltaTime;
+                return;
+            }
+            CancelAirInput();
+        }
+
+        private void CancelAirInput()
+        {
+            if (bufferedAction != DuelAction.None)
+                recording.RecordInput(combatStep, bufferedAction.ToString(), "Canceled");
+            bufferedAction = DuelAction.None;
+            airInputVersion = -1;
+            heldBreakReply = false;
+        }
 
         private void ToggleLucyLibrary()
         {
@@ -345,24 +462,52 @@ namespace DemonsWithin
             }
         }
 
+#if UNITY_EDITOR || (DEMONS_FILM_CHECK && UNITY_STANDALONE_WIN)
+        private Action<int, int> inspectStarts;
+#endif
         private void FixedUpdate()
         {
-            if (quitPending)
+#if DEMONS_FILM_CHECK && UNITY_STANDALONE_WIN
+            modelInput?.Invoke();
+#endif
+            if (filmPath != null || quitPending)
                 return;
             if (resetPressed)
             {
+                SaveStyle();
                 ResetDuel();
                 return;
             }
 
             bool stopped = hitStopRemaining > 0f;
+            CheckAirInput();
+            if (heldBreakReply)
+            {
+                if (bufferedAction != DuelAction.Quick)
+                    heldBreakReply = false;
+                else if (guard || Finished || !demon.IsPostureBroken || player.IsAirborne ||
+                    !(RecoveringFromBreakCounter || player.CanAct && player.ActionVersion == breakDefenseVersion + 1))
+                {
+                    recording.RecordInput(combatStep, bufferedAction.ToString(), "Canceled");
+                    bufferedAction = DuelAction.None;
+                    heldBreakReply = false;
+                }
+                else if (player.CanAct && !stopped)
+                {
+                    // Give the queued press one chance, never an extra buffer after recovery.
+                    bufferTime = Time.fixedDeltaTime;
+                    heldBreakReply = false;
+                }
+            }
             if (AdvanceFrame(movement, bufferedAction, guard, Time.fixedDeltaTime, sprintHeld, walkHeld))
             {
                 recording.RecordInput(combatStep, bufferedAction.ToString(), "Consumed");
                 bufferedAction = DuelAction.None;
+                airInputVersion = -1;
+                heldBreakReply = false;
             }
 
-            if (stopped)
+            if (stopped || heldBreakReply || airInputVersion >= 0 && player.ConfirmedAirLink(airInputVersion))
                 return;
             bufferTime -= Time.fixedDeltaTime;
             if (bufferTime <= 0f && bufferedAction != DuelAction.None)
@@ -370,6 +515,7 @@ namespace DemonsWithin
                 if (!Finished)
                     recording.RecordInput(combatStep, bufferedAction.ToString(), "Expired");
                 bufferedAction = DuelAction.None;
+                airInputVersion = -1;
             }
         }
 
@@ -379,7 +525,7 @@ namespace DemonsWithin
         private bool AdvanceFrame(Vector2 movement, DuelAction action, bool blocking, float delta,
             bool running, bool walking)
         {
-            if (paused)
+            if (paused || filmPath != null)
                 return false;
             if (hitStopRemaining > 0f)
             {
@@ -402,11 +548,12 @@ namespace DemonsWithin
                 return false;
             }
 
+            if (quitPending) return false;
             if (Finished)
             {
                 TurnPerformancePair(movement, delta);
-                player.AdvanceDefeat(delta);
-                demon.AdvanceDefeat(delta);
+                player.AdvanceDefeat(delta, demon);
+                demon.AdvanceDefeat(delta, player);
                 if (finishingFighter != null && finishingFighter.CurrentAction != null)
                     finishingFighter.Step(finishingFighter == player ? demon : player,
                         Vector2.zero, DuelAction.None, false, delta);
@@ -414,16 +561,29 @@ namespace DemonsWithin
             }
 
             combatStep++;
+            if (PracticeActive && combatStep < practiceStart)
+                return action != DuelAction.None;
+            if (PracticeActive && practiceResult != null)
+            {
+                action = DuelAction.None;
+                movement = Vector2.zero;
+            }
             if (IsSpectating)
                 spectatorSeconds = Mathf.Min(SpectatorRoundSeconds, spectatorSeconds + delta);
             Vector3 playerBefore = player.transform.position;
             Vector3 demonBefore = demon.transform.position;
             int playerVersionBefore = player.ActionVersion;
+            var previousMove = player.Move;
+            var previousResult = player.CurrentStrikeResult;
+            float freeTime = player.CanAct && !player.IsAirborne ? delta : 0f;
             int demonBeforeAction = demon.ActionVersion;
+            FighterPhase guardBefore = demon.Phase;
 
             bool sprint = ShouldSprint(movement, blocking, running);
             DuelGait gait = sprint ? DuelGait.Sprint : walking ? DuelGait.Walk : DuelGait.Run;
             var intent = comboTraining ? default : opponent.Decide(player, delta, combatStep);
+            if (!comboTraining && !IsSpectating && opponent.Tactics.PerMove)
+                opponent.TracePressure(player, intent, combatStep, delta);
             var decision = !comboTraining && !IsSpectating && opponent.TraceEnabled
                 ? opponent.TraceSelection(intent) : null;
             bool targeted = rig.LockRequested && (!sprint || action != DuelAction.None || player.Move != null);
@@ -436,7 +596,13 @@ namespace DemonsWithin
             rig.RefreshLockView();
             if (comboTraining)
             {
-                demon.TickPosture(delta);
+                if (PracticeActive)
+                {
+                    StepPractice(delta);
+                    return consumed;
+                }
+                // Passive training still needs a motor step to resolve launches and landings.
+                demon.Step(player, Vector2.zero, DuelAction.None, false, delta);
                 StrikeResult result = player.AssessStrike(demon);
                 if (result != StrikeResult.None)
                 {
@@ -446,12 +612,54 @@ namespace DemonsWithin
                 return consumed;
             }
 
+            if (!IsSpectating && playerVersionBefore != player.ActionVersion && player.Move != null)
+            {
+                filmedStartVersion = player.ActionVersion;
+                filmedStartStep = combatStep;
+                recording.RecordPlayerStart(combatStep, player);
+            }
+            if (!IsSpectating && opponent.Imitating)
+            {
+                float distance = Vector3.ProjectOnPlane(playerBefore - demonBefore, Vector3.up).magnitude;
+                opponent.Imitation.Observe(player, playerVersionBefore, combatStep, freeTime, previousMove, previousResult, distance);
+            }
             if (!rightFirst)
             {
                 demonBeforeAction = demon.ActionVersion;
                 demonConsumed = StepBot(demon, player, intent, delta);
             }
             var behavior = opponent.RecordStep(intent, demonBeforeAction, demonConsumed, combatStep, out var selection);
+            if (demon.ActionVersion != demonBeforeAction &&
+                ((demon.Move != null && !opponent.SamePairOpener && opponent.LastLesson.Asset == demon.Move &&
+                  (opponent.LastLesson.Step > 0 || opponent.LastLesson.FromRound > 0)) ||
+                 (demon.IsSliding && opponent.SlideSource == DuelSlideSource.Imitation)))
+                effects?.Sound?.Answer(demon.transform.position);
+            recording.Mirror = opponent.Mirror;
+            if (recording.Mirror?.Personality is DuelPersonality profile)
+            {
+                profile.RecordExecution(demon, demonBeforeAction, combatStep,
+                    opponent.LastLesson.FromRound == 0 && opponent.LastLesson.Asset == demon.Move);
+                profile.Observe(player, demon, opponent.Imitation, playerVersionBefore, combatStep, delta);
+            }
+            recording.Mirror?.Observe(player, demon, playerVersionBefore, demonBeforeAction, combatStep, delta,
+                opponent.LiveTree.Threat);
+            if (!IsSpectating && !lucyDemo)
+            {
+                recap.Step(player, demon, opponent, playerVersionBefore, demonBeforeAction);
+                if (!recap.Engaged && (movement.sqrMagnitude > .01f || blocking || consumed ||
+                    demon.Move != null || player.IsAirborne))
+                    recap.Engaged = true;
+                recap.GuardHeld = blocking;
+                NoteCopiedGuard(guardBefore);
+                recording.Launches.Track(combatStep,player,demon,playerVersionBefore,playerBefore,demonBefore,
+                    guardBefore,opponent);
+            }
+            if (!IsSpectating)
+                recording.Replies.Track(combatStep, demon, player, demonBeforeAction, opponent.LastChoice,
+                    opponent.CurrentBehavior, opponent.LiveTree.Threat);
+#if UNITY_EDITOR || (DEMONS_FILM_CHECK && UNITY_STANDALONE_WIN)
+            inspectStarts?.Invoke(playerVersionBefore, demonBeforeAction);
+#endif
             if (decision != null)
             {
                 decision.started = demon.ActionVersion != demonBeforeAction && demon.CurrentAction != null;
@@ -496,18 +704,72 @@ namespace DemonsWithin
 
             DuelActionAsset playerMove = player.Move;
             DuelActionAsset demonMove = demon.Move;
-            StrikeResult playerStrike = player.AssessStrike(demon);
+            StrikeResult playerStrike = player.AssessStrike(demon, out var openingCheck);
+            recording.Launches.Measure(combatStep, openingCheck);
             StrikeResult demonStrike = demon.AssessStrike(player);
+            if (!IsSpectating)
+                opponent.Tactics.ObserveActions(combatStep, delta, player, demon,
+                    playerVersionBefore, demonBeforeAction, playerStrike, demonStrike, behavior, opponent.StepCooldownMs);
+#if UNITY_EDITOR
+            profileCheck?.Observe(combatStep, delta, player, demon,
+                playerVersionBefore, demonBeforeAction, playerStrike, demonStrike);
+            profileCheck?.NoteSequence(recording.Mirror?.Sequences.Learned);
+#endif
+            opponent.Perception.Contact(player.ActionVersion, playerStrike);
+            if (!IsSpectating) opponent.ObservePressure(player, combatStep, delta, playerStrike, demonStrike);
+            if (!IsSpectating) opponent.SequenceContact(combatStep, playerStrike, demonStrike);
+            recording.Mirror?.Cadence.Contact(player.ActionVersion, playerStrike);
+            recording.Mirror?.Cadence.AnswerContact(demon.ActionVersion, demonStrike);
+            recording.Mirror?.Air.Contact(player.ActionVersion, playerStrike);
+            recording.Mirror?.Sequences.Contact(player.ActionVersion, playerStrike);
+            recording.Mirror?.Air.Resolved(demon.ActionVersion, demonStrike, combatStep);
+            if (IsSpectating) leftOpponent.Perception.Contact(demon.ActionVersion, demonStrike);
+            recording.Mirror?.Personality?.Results(playerStrike, demonStrike, combatStep);
+            if (!IsSpectating)
+            {
+                opponent.ObserveMissReply(player, combatStep, delta, demonStrike);
+                recording.Replies.Observe(combatStep, opponent.MissReplies);
+                opponent.Tactics.ObserveBait(player, demon, playerVersionBefore, combatStep, delta, playerStrike);
+            }
+            if (playerStrike != StrikeResult.None)
+            {
+                filmLeftHit = playerStrike;
+                filmLeftMove = playerMove;
+                filmLeftSource = filmedStartVersion == player.ActionVersion ? filmedStartStep : 0;
+            }
+            if (demonStrike != StrikeResult.None)
+            {
+                filmRightHit = demonStrike;
+                filmRightMove = demonMove;
+                filmRightVersion = demon.ActionVersion;
+            }
             int demonStrikeIndex = demon.LastResolvedStrikeIndex;
             int demonVersion = demon.ActionVersion;
             int playerStrikeVersion = player.ActionVersion;
-            ApplyStrike(player, demon, playerStrike, playerMove, player.LastResolvedStrikeIndex);
-            ApplyStrike(demon, player, demonStrike, demonMove, demonStrikeIndex);
+            // Decide the exchange before applying either reaction. The second attack
+            // has already earned its contact even if the first one interrupts its owner.
+            bool crossedLaunch = playerStrike == StrikeResult.Hit && demonStrike == StrikeResult.Hit &&
+                (playerMove?.Space == ActionSpace.GroundLaunch || demonMove?.Space == ActionSpace.GroundLaunch);
+            int hpBefore = player.Health, otherHpBefore = demon.Health;
+            ApplyStrike(player, demon, playerStrike, playerMove, player.LastResolvedStrikeIndex, crossedLaunch);
+            ApplyStrike(demon, player, demonStrike, demonMove, demonStrikeIndex, crossedLaunch);
+            if (crossedLaunch)
+            {
+                leftString.Stop();
+                rightString.Stop();
+                if (airInputVersion >= 0) CancelAirInput();
+            }
+            recording.Launches.AfterStep(combatStep,player,Finished);
+            if (!IsSpectating)
+                recording.Replies.Result(combatStep, demon, player, demonVersion, demonStrike, Finished);
             if (demonStrike != StrikeResult.None)
                 observation.Close(combatStep, demonStrike);
             else if (demonVersion != demon.ActionVersion || Finished)
                 observation.Close(combatStep, StrikeResult.None, interrupted: true);
             opponent.ObserveTacticalStep(player, combatStep, delta);
+            if (!IsSpectating) opponent.Tactics.FinishMoveStep(combatStep,
+                playerStrikeVersion, playerStrike, otherHpBefore - demon.Health, player.ActionVersion,
+                demonVersion, demonStrike, hpBefore - player.Health, demon.ActionVersion);
             if (decision != null)
                 recording.Trace(decision, player, demon, demonConsumed, delta);
             if (IsSpectating)
@@ -517,6 +779,9 @@ namespace DemonsWithin
             }
             if (Finished)
             {
+                SaveStyle();
+                opponent.CancelPair(combatStep, "round_ended");
+                opponent.EndSequence(combatStep, "round_ended");
                 opponent.Tactics.Stop("Duel finished", combatStep);
                 if (!roundCounted && !lucyDemo)
                 {
@@ -546,7 +811,8 @@ namespace DemonsWithin
                 fighter.SelectStyle(intent.StyleIndex);
             return fighter.Step(target, intent.Movement, intent.Action, intent.Guard, delta, gait: intent.Gait,
                 playerControlled: true, longDodge: intent.LongDodge, useStyleRoute: intent.UsesStyle,
-                cancelIntoFootwork: intent.PlanId != 0 && intent.Move == DuelTacticMove.Circle, lockAttackTarget: true);
+                cancelIntoFootwork: intent.PlanId != 0 && intent.Move == DuelTacticMove.Circle, lockAttackTarget: true,
+                committedEvasion: intent.Move is DuelTacticMove.FightAvoid or DuelTacticMove.Dodge);
         }
 
         private bool ShouldSprint(Vector2 direction, bool blocking, bool held) =>
@@ -567,6 +833,8 @@ namespace DemonsWithin
 
         public void ResetDuel()
         {
+            if (filmPath != null) return;
+            SaveFilm();
 #if UNITY_WEBGL && !UNITY_EDITOR
             RecordUnfinishedRound("reset");
             nextWebCheckpoint = 0d;
@@ -583,17 +851,26 @@ namespace DemonsWithin
             {
                 Vector3 axis = Vector3.ProjectOnPlane(demonPosition - playerPosition, Vector3.up).normalized;
                 Vector3 center = (playerPosition + demonPosition) * .5f;
-                playerPosition = new Vector3(center.x, playerPosition.y, center.z) - axis * .65f;
-                demonPosition = new Vector3(center.x, demonPosition.y, center.z) + axis * .65f;
+                float halfGap = practice == Practice.Counter ? .8f :
+                    practice is Practice.Retreat or Practice.ReadReply ? 2f : .65f;
+                playerPosition = new Vector3(center.x, playerPosition.y, center.z) - axis * halfGap;
+                demonPosition = new Vector3(center.x, demonPosition.y, center.z) + axis * halfGap;
             }
             roundRules = DuelHotUpdate.Rules;
+            if (!comboTraining && !IsSpectating && !lucyDemo && DuelMatchPreference.EqualDamage)
+                roundRules = roundRules.WithEqualDamage();
             player.SetRoundRules(roundRules);
             demon.SetRoundRules(roundRules);
             player.ResetFighter(playerPosition, playerSpawn.rotation);
             demon.ResetFighter(demonPosition, demonSpawn.rotation);
             opponent.ResetOpponent();
+            styleSaved = false;
+            if (styleSlot != 0)
+                opponent.Imitation.Recall(DuelStyleMemory.Recall(styleSlot, player));
             opponent.Tactics.Reset(combatStep);
             recording.Reset(roundRules.Version);
+            recording.Mirror = null;
+            opponent.ReplyLog = IsSpectating || comboTraining ? null : recording.Replies;
 #if UNITY_EDITOR || UNITY_STANDALONE
             opponent.TraceEnabled = !comboTraining && !IsSpectating &&
                 (Environment.GetEnvironmentVariable("DEMONS_DECISION_TRACE") == "1" ||
@@ -603,14 +880,27 @@ namespace DemonsWithin
             ResetLearningReadout();
             ResetSpectator();
             combatStep = 0;
+            hudElapsed = 0f;
+            recap = new RoundRecap();
+            leftString.Reset();
+            rightString.Reset();
+            roundReplay = null;
+            comparisons.Clear();
+            loadingReplay = false;
             trainingChain = trainingBest = trainingHits = 0;
             exportStatus = null;
             Physics.SyncTransforms();
             bufferedAction = DuelAction.None;
             bufferTime = 0f;
+            airInputVersion = -1;
+            breakDefenseVersion = -1;
+            heldBreakReply = false;
             resetPressed = false;
             lastExchange = null;
             rig.ResetRig();
+            PreparePractice();
+            BeginFilm();
+            if (!lucyDemo) effects?.Sound?.Enter();
         }
 
 #if UNITY_WEBGL && !UNITY_EDITOR
@@ -721,11 +1011,23 @@ namespace DemonsWithin
         private static void TurnAround(DuelFighter fighter, Vector3 pivot, Quaternion turn) =>
             fighter.PlaceForPerformance(pivot + turn * (fighter.transform.position - pivot), turn * fighter.transform.rotation);
 
-        private void ApplyStrike(DuelFighter attacker, DuelFighter target, StrikeResult result, DuelActionAsset move, int strikeIndex)
+        private void ApplyStrike(DuelFighter attacker, DuelFighter target, StrikeResult result, DuelActionAsset move,
+            int strikeIndex, bool crossedLaunch = false)
         {
             if (result == StrikeResult.None)
                 return;
             bool fromPlayer = attacker == player;
+            int beforeHealth = target.Health;
+            int attackingVersion = attacker.ActionVersion;
+            if (result != StrikeResult.Hit)
+                effects?.WithdrawSwing(attacker, attackingVersion, strikeIndex, result);
+            var sequence = fromPlayer ? leftString : rightString;
+            if (result == StrikeResult.Hit)
+            {
+                sequence.BeginHit(combatStep, attacker, move, Time.fixedDeltaTime);
+                (fromPlayer ? rightString : leftString).Stop();
+            }
+            else sequence.Stop();
             bool perfect = result == StrikeResult.Dodged && target.PerfectDodge;
             if (perfect)
                 effects.PerfectDodge(target);
@@ -735,6 +1037,8 @@ namespace DemonsWithin
             if (counter)
             {
                 broken = attacker.AddPosturePressure(result == StrikeResult.Parried ? 32f : 45f);
+                if (broken && target == player && !IsSpectating && (!comboTraining || PracticeActive) && !lucyDemo)
+                    breakDefenseVersion = player.ActionVersion;
                 if (!broken)
                     attacker.Interrupt();
             }
@@ -742,20 +1046,56 @@ namespace DemonsWithin
             {
                 int hits = move.StrikeCount;
                 int totalDamage = roundRules.ScaleDamage(move.Damage, fromPlayer && !IsSpectating);
+                if (result == StrikeResult.Hit) totalDamage = sequence.ForAction(totalDamage);
                 int damage = totalDamage / hits + (strikeIndex < totalDamage % hits ? 1 : 0);
-                if (!comboTraining)
+                if (!comboTraining || PracticeActive || move.Space != ActionSpace.Ground)
                 {
-                    target.ReceiveStrike(result, damage, attacker.transform.position - target.transform.position,
-                        move.TargetLiftSpeed, move.Space == ActionSpace.Ground
+                    float lift = crossedLaunch && move.Space == ActionSpace.GroundLaunch
+                        ? DuelFighter.UnpairedLift(move.TargetLiftSpeed) : move.TargetLiftSpeed;
+                    target.ReceiveStrike(result, comboTraining && !PracticeActive ? 0 : damage,
+                        attacker.transform.position - target.transform.position,
+                        lift, move.Space == ActionSpace.Ground
                             ? move.HitstunForStrike(strikeIndex) : GroundHitstun.Light);
+                    if (result == StrikeResult.Hit) target.ReactOnGround(attacker, move, strikeIndex);
                 }
                 float pressure = result == StrikeResult.Hit ? move.PressureOnHit : move.PressureOnGuard;
                 broken = target.AddPosturePressure(pressure / hits);
-                if (!comboTraining && result == StrikeResult.Hit && move.Space is ActionSpace.GroundLaunch or ActionSpace.Air)
+                if (!crossedLaunch && result == StrikeResult.Hit && move.Space is ActionSpace.GroundLaunch or ActionSpace.Air)
                     target.FollowAirHit(attacker);
             }
 
-            PlayImpact(attacker, target, move, result, broken, counter, strikeIndex);
+            // The high arc is earned by a confirmed hit. On a dodge, a whiff or
+            // a block, shed the remaining launch root and plant where the swing
+            // ended. Never overwrite stagger or a trade resolved on this step.
+            if (move.Space == ActionSpace.GroundLaunch && attacker.Move == move &&
+                result is StrikeResult.Guarded or StrikeResult.Dodged or StrikeResult.Miss &&
+                attacker.CurrentStrikeResult != StrikeResult.Hit &&
+                (result == StrikeResult.Guarded || strikeIndex + 1 >= move.StrikeCount))
+            {
+                if (fromPlayer && (attacker.CanBufferAirInput(bufferedAction) || bufferedAction == DuelAction.AirDive))
+                    CancelAirInput();
+                attacker.RecoverFailedLaunch();
+            }
+
+            if (fromPlayer && move.Space == ActionSpace.GroundLaunch)
+            {
+                if (airInputVersion >= 0 && !player.ConfirmedAirLink(airInputVersion))
+                    CancelAirInput();
+                recap.CountLaunch(attackingVersion, result);
+                int opportunities = recording.Launches.Opportunities;
+                recording.Launches.Resolve(combatStep,result,target,crossedLaunch,attacker.CarryingAirTarget);
+                if (!IsSpectating && recording.Launches.Opportunities > opportunities)
+                {
+                    opponent.Tactics.NoteLift(attackingVersion);
+#if UNITY_EDITOR
+                    profileCheck?.NoteLift(attackingVersion);
+#endif
+                }
+            }
+            var pose = result == StrikeResult.Hit && move.Action != DuelAction.AirDive
+                ? new DuelContactSample { requested = true, targetFrame = move.ContactFrame(strikeIndex),
+                    activeFrom = move.StrikeWindow(strikeIndex).x, activeTo = move.StrikeWindow(strikeIndex).y } : null;
+            PlayImpact(attacker, target, move, result, broken, counter, strikeIndex, pose);
             if (IsSpectating && result == StrikeResult.Hit)
             {
                 if (fromPlayer) leftScore.hits++;
@@ -772,11 +1112,18 @@ namespace DemonsWithin
                 ? DuelUi.Format("combat.exchange_break", "{0} · 破防", (counter ? attacker : target) == player ? first : opposite)
                 : perfect ? DuelUi.Text("combat.perfect_dodge", "完美闪避") :
                     DuelUi.Format("combat.exchange", "{0} · {1}", name, StrikeLabel(result));
-            recording.RecordStrike(combatStep, fromPlayer, move.Action, result, player.Health, demon.Health);
+            int lost = beforeHealth - target.Health;
+            if (fromPlayer && move.Space != ActionSpace.GroundLaunch)
+                recording.Launches.LinkResult(combatStep, attackingVersion, result, lost);
+            if (result == StrikeResult.Hit) sequence.Record(combatStep, lost);
+            if (!IsSpectating && !comboTraining && !lucyDemo)
+                recap.Exchange(combatStep, fromPlayer, move, result, broken, perfect, sequence, lost, crossedLaunch);
+            recording.RecordStrike(combatStep, fromPlayer, move.Action, result, player.Health, demon.Health,
+                move.name, move.Space, strikeIndex, lost, sequence.Hits, sequence.Scale, pose);
         }
 
         private void PlayImpact(DuelFighter attacker, DuelFighter target, DuelActionAsset move, StrikeResult result,
-            bool broken, bool counter, int strikeIndex)
+            bool broken, bool counter, int strikeIndex, DuelContactSample pose)
         {
             (ImpactCue cue, float seconds) = result switch
             {
@@ -790,7 +1137,17 @@ namespace DemonsWithin
             if (seconds <= 0f)
                 return;
 
-            effects.Hit(attacker, target, move, cue, broken && counter ? attacker : target, strikeIndex);
+            bool final = target.Health == 0 && !comboTraining && !lucyDemo;
+            bool lift = result == StrikeResult.Hit && move.Space == ActionSpace.GroundLaunch;
+            bool slam = result == StrikeResult.Hit && move.Action == DuelAction.AirDive;
+            if (final) seconds = .14f;
+            else if (slam) seconds = Mathf.Max(seconds, .10f);
+            else if (lift) seconds = Mathf.Max(seconds, .08f);
+            rig.Impact(attacker, target, cue, lift, slam, final);
+            attacker.MarkContact(move, strikeIndex, result == StrikeResult.Hit ? target : null);
+            effects.Sound?.Contact(target, move, cue, lift, slam, final, target == demon);
+            effects.Hit(attacker, target, move, cue, broken && counter ? attacker : target, strikeIndex, pose,
+                strikeBreak: broken && result == StrikeResult.Hit);
             hitStopRemaining = Mathf.Max(hitStopRemaining, seconds);
             SetImpactPause(true);
         }
@@ -803,7 +1160,12 @@ namespace DemonsWithin
 
         private void OnGUI()
         {
-            if (!hideHud)
+            if (filmPath != null)
+            {
+                DrawPlayback();
+                return;
+            }
+            if (!hideHud && !UseMatchHud)
                 DrawFightHud();
             if (paused)
                 DrawPauseMenu();
@@ -835,16 +1197,21 @@ namespace DemonsWithin
                 DrawHealth(new Rect(x, top, 469f * scale, 92f * scale), IsSpectating ? "左方 AI" : PlayerHudName, player, LastExchange, scale);
                 DrawHealth(new Rect(x + 483f * scale, top, 489f * scale, 92f * scale),
                     IsSpectating ? "右方 AI" : comboTraining ? SparringHudName : DemonHudName, demon, style, scale, true);
-                if (comboTraining)
+                if (PracticeActive)
+                    DrawPractice(new Rect(x, cardBottom + 35f, width, 24));
+                else if (comboTraining)
                 {
-                    GUI.Label(new Rect(x, cardBottom + 5f, width, 28), DuelUi.Format("training.score", "连击 {0}    最佳 {1}    命中 {2}", trainingChain, trainingBest, trainingHits), title);
+                    GUI.Label(new Rect(x, cardBottom + 5f, width, 28), DuelUi.Format("training.score", "连击 {0}    最佳 {1}    命中 {2}", trainingChain, trainingBest, trainingHits) + "     F2  反击练习", title);
                     string feedback = DescribeCombo(player);
+                    if (string.IsNullOrEmpty(feedback) && player.StyleCount == 4)
+                        feedback = player.Style == player.Loadout.Styles[0] ? "1  拳势    起手快，适合抢攻" :
+                            player.Style == player.Loadout.Styles[1] ? "2  弹踢    单次压架势，适合对付格挡" :
+                            player.Style == player.Loadout.Styles[2] ? "3  旋踢    两段攻击，适合拦截横移" :
+                            "4  扫踢    追得远，落空后收招慢";
                     if (feedback != null)
                         GUI.Label(new Rect(x, cardBottom + 32f, width, 24), feedback, label);
                 }
-                if (demon.Move?.IsThrust == true && demon.Phase == FighterPhase.Windup)
-                    GUI.Label(new Rect(x, cardBottom + 5f, width, 30),
-                        DuelUi.Text("combat.thrust", "THRUST  /  MIKIRI"), title);
+                DrawFightCue(new Rect(x, cardBottom + 5f, width, 30));
 
                 if (showDetails)
                 {
@@ -882,6 +1249,64 @@ namespace DemonsWithin
                 DrawControlHints();
             if (cameraSettingsOpen)
                 DrawCameraSettings();
+        }
+
+        private enum FightCue { None, Thrust, Vulnerable, Opening, Buffered, Broken }
+
+        private FightCue CurrentFightCue()
+        {
+            if (paused || cameraSettingsOpen || comboTraining && (!PracticeActive || practiceResult != null) || lucyDemo || IsSpectating || Finished ||
+                filmPath != null || hideHud) return FightCue.None;
+            if (player.IsPostureBroken) return FightCue.Vulnerable;
+            if (demon.IsPostureBroken)
+            {
+                if (heldBreakReply && bufferedAction == DuelAction.Quick && !guard) return FightCue.Buffered;
+                if (RecoveringFromBreakCounter && !guard && bufferedAction == DuelAction.None)
+                    return FightCue.Opening;
+                return FightCue.Broken;
+            }
+            return demon.Phase == FighterPhase.Windup && demon.Move?.IsThrust == true
+                ? FightCue.Thrust : FightCue.None;
+        }
+
+        private static string ThrustCueText()
+        {
+            const string legacy = "THRUST  /  MIKIRI";
+            string hint = DuelUi.Text("combat.thrust", legacy);
+            return hint == legacy ? DuelUi.Format("combat.thrust_hint", "突刺   ·   {0} 识破", DuelUi.Text("controls.x", "X")) : hint;
+        }
+
+        private GUIStyle cueText;
+
+        private static string CueLabel(FightCue cue) => cue switch
+            {
+                FightCue.Thrust => ThrustCueText(),
+                FightCue.Vulnerable => DuelUi.Text("combat.vulnerable", "你已破防"),
+                FightCue.Opening => DuelUi.Text("combat.opening", "心魔破防   ·   左键追击"),
+                FightCue.Buffered => DuelUi.Text("combat.buffered", "心魔破防   ·   已准备追击"),
+                _ => DuelUi.Text("combat.enemy_broken", "心魔破防")
+            };
+
+        private void DrawFightCue(Rect area)
+        {
+            var cue = CurrentFightCue();
+            if (cue == FightCue.None) return;
+            cueText ??= DuelInterface.Text(16, DuelInterface.Ivory, TextAnchor.MiddleCenter, true);
+            string text = CueLabel(cue);
+            float width = Mathf.Min(area.width, Mathf.Max(200f, cueText.CalcSize(new GUIContent(text)).x + 40f));
+            var panel = new Rect(area.center.x - width * .5f, area.y, width, area.height);
+            Color accent = cue is FightCue.Thrust or FightCue.Vulnerable ? DuelInterface.Coral : DuelInterface.Cyan;
+            Fill(panel, DuelInterface.Ink);
+            var bar = new Rect(panel.x, panel.yMax - 3f, width, 3f);
+            Fill(bar, DuelInterface.Border);
+            if (cue != FightCue.Thrust)
+            {
+                var broken = cue == FightCue.Vulnerable ? player : demon;
+                bar.width *= Mathf.Clamp01(broken.SecondsUntilCanDefend / roundRules.PostureBreakDuration);
+            }
+            Fill(bar, accent);
+            panel.height -= 3f;
+            GUI.Label(panel, text, cueText);
         }
 
         private void DrawHealth(Rect card, string name, DuelFighter fighter, string caption, float scale, bool mind = false)

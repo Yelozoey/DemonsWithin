@@ -6,7 +6,12 @@ namespace DemonsWithin
     public enum DuelDistance { Near, Mid, Far }
     public enum DuelResponse { Wait, EarlyParry, Parry, Mikiri, Dodge, Guard, Attack, Retreat, Approach, Strafe }
     public enum OpportunityStatus { Eligible, BusyAtTell, OutsideReach, NoReactionWindow, Interrupted }
-    public enum OpponentTactic { Baseline, DelayAgainstEarlyParry, ThrustAgainstRetreat, LlmPlan, BlinkAgainstRetreat }
+    public enum OpponentTactic
+    {
+        Baseline, DelayAgainstEarlyParry, ThrustAgainstRetreat, LlmPlan, BlinkAgainstRetreat, Imitation, Remembered,
+        ModelImitation, ModelMemory, ModelCounter, ModelBait, Continuation,
+        PressureGuard, CoverSide, CatchRetreat, FastOpening, ExpectRush, ModelRush
+    }
 
     public readonly struct HabitEstimate
     {

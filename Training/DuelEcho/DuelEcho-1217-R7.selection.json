@@ -1,0 +1,14 @@
+{
+  "local": "2026-12-17 11:26:54 +08:00",
+  "sha256": "4B8FEBBA60637505D5B6A8587841EE5F4929AC5FCE155BFC33A8FB605D837BF8",
+  "harness": "937927B3E3CB1819351577610C7F3F1E1823092D0B1812875641586AAF554796",
+  "worker": "4D5B22302461FCEE618512D67EB5EDCD16ADC07875A0DDD90898D8990714E0C5",
+  "engine": "9D641D52A4D54663C911248B3CA04242772A2A5B6C35712830A477512AE070D3",
+  "initial": "5F94972B41C998588CBB923CE768DD4D8788ACC049898598567C8287475B8E9B",
+  "dataset": "EEF3DC02EE8EA0E5BAC22D41B913FC6133A7BD4F3AD5357B4136B8F1B45BEF54",
+  "batch": "bt12",
+  "scripts": "mixed:burstfeintreversespan3x0 drift:burstdriftreversespan2x1 measure:burstsparsespan4x3 lure:burstsparseslipspan2x2 rush:burstreversespan3x1 confuse:burstdriftreverseslipspan3x2",
+  "order": "R7 / R6",
+  "readout": "先固定新脚本和两份权重，再开始实战。两组使用相同的运行程序集、量化基座和对照脚本。复核逐招完整率、画像、退步选择时机与真实移动。固定实战输入和变动历史次数的成对题上，从头生成答案。另复测原版。",
+  "qualification": "只用训练和开发集选权重。若后续根据此批结果调整，另留新对局验证。"
+}

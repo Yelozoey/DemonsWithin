@@ -110,8 +110,57 @@ Shader "Sky Arena/Blood Moon Cloudscape"
                 float craters = smoothstep(.27,.72,Noise(basins*12.75+.3));
                 float edge = smoothstep(.90,1,radial)*(lighting*.33+.07);
                 float surface = (.17 + maria*.76) * (.49 + lighting*.58) + craters*.078 + edge;
-                float3 halo = _MoonLight.rgb * (pow(alignment,29)*.058 + pow(alignment,415)*.095);
-                return halo + _MoonLight.rgb * surface * disk;
+                float2 n = uv/max(.0005, radial);
+                // The inner umbra travels a little above the red moon. A broken
+                // line of hot filaments connects the two ends of the crescent.
+                float ember = Noise(n * 19.3 + _Time.y * .038);
+                float corona = abs(radial-1) * (17 + 34*ember);
+                float crescent = smoothstep(.61,1.05,length(uv-float2(.085,.21)));
+                float3 body = _MoonLight.rgb * (.038 + .91*crescent) * surface;
+                body += float3(.052,.003,.019) * smoothstep(.31,.98,radial);
+                float3 halo = _MoonLight.rgb * (pow(alignment,15)*.048 + pow(alignment,148)*.106);
+                float3 flare = lerp(float3(1.93,.116,.046),float3(5.5,1.86,.55),crescent);
+                float bloom = exp2(-corona) * (.62+.42*ember) + exp2(-corona*.21)*.154;
+                float arcDistance = min(abs(radial-1.29),abs(radial-1.316));
+                float arcs = (1-smoothstep(.0009,.0009+feather,arcDistance)) *
+                    smoothstep(.15,.78,abs(n.x+n.y*.31))*saturate(.009/feather);
+                return halo*(1-disk) + body*disk + flare * (bloom+.19*arcs)*step(.94,alignment);
+            }
+
+            // A continuous sky in cylindrical coordinates. Integer winding keeps
+            // stars and the long cloud ribbons fixed when the camera crosses south.
+            float3 Twilight(float3 ray, float3 sky, float sunward)
+            {
+                float angle = atan2(ray.x,ray.z);
+                float2 wind = ray.xz * rsqrt(max(.002,dot(ray.xz,ray.xz)));
+                float3 zenith = float3(.013,.008,.051);
+                float3 afterglow = lerp(float3(.084,.035,.113),float3(.6,.052,.047),sunward);
+                float y = ray.y;
+                float dusk = exp2(-abs(y-.016)*8.7);
+                float3 backdrop = lerp(zenith,afterglow,dusk);
+                float2 p = wind*3.7 + _Time.y*float2(.003,-.0036);
+                float bend = .048*sin(angle*3+.7) + .016*sin(angle*7+.2);
+                float2 strip = p + float2(2.3,13.4)*(y+bend) + float2(13.2,27.7);
+                float falloff = 1-smoothstep(.28,.7,abs(y));
+                float wisps = Noise(strip)*.53 + Noise(strip*2.42)*.27 + Noise(strip*5.93)*.14
+                    + Noise(strip*11.43)*.06;
+                float openings = smoothstep(.31,.75,wisps);
+                float3 night = lerp(float3(.011,.006,.029),float3(.05,.004,.025),sunward);
+                backdrop = lerp(backdrop,night,openings*.86*falloff);
+                float silver = smoothstep(.264,.46,wisps)*(1-smoothstep(.45,.55,wisps));
+                backdrop += lerp(float3(.08,.043,.171),float3(.91,.16,.046),sunward) *
+                    (silver*.50 + .14) * dusk;
+                float2 coord = float2((angle/6.2831853+.5)*211,y*35.5);
+                float2 tile = floor(coord);
+                float key = Hash(tile);
+                float2 delta = frac(coord)-.18-float2(Hash(tile+6.83),Hash(tile-3.29))*.64;
+                float radius = max(.034,min(.18,length(fwidth(coord))*.58));
+                float star = 1-smoothstep(0,radius,length(delta));
+                float trail = exp2(-57*min(abs(delta.x),abs(delta.y)) - 9*max(abs(delta.x),abs(delta.y)));
+                float sparkle = (.77+.23*sin(_Time.y*.97 + key*4781)) * (1-.64*openings);
+                float luminance = (star+trail*.55) * smoothstep(.822,.998,key) * min(1,.1/radius);
+                float3 starlight = lerp(float3(.68,.74,1.28),float3(1.62,.56,.23),key*sunward);
+                return lerp(backdrop,sky,.14) + starlight*sparkle*luminance*smoothstep(-.06,.14,y);
             }
             #endif
 
@@ -124,7 +173,10 @@ Shader "Sky Arena/Blood Moon Cloudscape"
                 float elevation = pow(saturate(ray.y*1.85),.72);
                 float3 sky = lerp(horizon,_SkyTop.rgb,elevation);
                 #if defined(_BLOOD_MOON)
-                    return sky + BloodMoon(ray,sun,alignment);
+                    float3 evening = Twilight(ray,sky,sqrt(west));
+                    float radius = length(cross(ray,sun))/_MoonRadius;
+                    float cover = smoothstep(.987,1.005,radius) + (1-step(.98,alignment));
+                    return evening*saturate(cover) + BloodMoon(ray,sun,alignment);
                 #else
                     sky += float3(.26,.102,.032)*pow(alignment,19);
                     sky += float3(1.20,.43,.095)*pow(alignment,160);
@@ -142,7 +194,11 @@ Shader "Sky Arena/Blood Moon Cloudscape"
                 float streak = smoothstep(.49,.73,veil) * smoothstep(.045,.18,ray.y) *
                     (1-smoothstep(.46,.69,ray.y));
                 float3 ink = lerp(_CloudMiddle.rgb*.83,_CloudLight.rgb,illumination*.8+.12);
-                return lerp(sky,ink,streak*.67);
+                #if defined(_BLOOD_MOON)
+                    return lerp(sky,ink,streak*.32);
+                #else
+                    return lerp(sky,ink,streak*.67);
+                #endif
             }
 
             half4 SkyFragment(Varyings input) : SV_Target
@@ -181,7 +237,9 @@ Shader "Sky Arena/Blood Moon Cloudscape"
                     color *= lerp(.83,1.115,field.z);
                     float goldenRim = smoothstep(.77,.95,field.y)*smoothstep(.055,.29,field.x);
                     #if defined(_BLOOD_MOON)
-                        color += _MoonLight.rgb * (goldenRim*.05 + glow*smoothstep(.26,.91,field.y)*.022);
+                        color *= lerp(float3(.49,.91,1.14),float3(1.14,.82,.91),glow);
+                        color += _MoonLight.rgb * (goldenRim*.071 + glow*smoothstep(.26,.91,field.y)*.037);
+                        color += float3(.018,.008,.037)*middle*(1-glow);
                     #else
                         color += float3(.095,.037,.014)*goldenRim*(.65 + glow*.35);
                         color += float3(.19,.052,.013)*glow*smoothstep(.26,.91,field.y);
@@ -189,6 +247,9 @@ Shader "Sky Arena/Blood Moon Cloudscape"
                     float distanceFade = smoothstep(76,345,depth)*.48;
                     color = lerp(color,sky,distanceFade);
                     float scatter = 1-exp(-saturate((field.x-.022)*1.1) * _CloudWeight * ds);
+                    #if defined(_BLOOD_MOON)
+                        scatter *= 1-.84*smoothstep(.98,.997,alignment);
+                    #endif
                     sum += color * scatter * transmittance;
                     transmittance *= 1-scatter;
                     if (transmittance < .008)

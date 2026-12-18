@@ -29,7 +29,27 @@ namespace DemonsWithin
         private Vector3 dodgeDirection;
         private float dodgeFacingOffset;
         private Vector3 pendingRootDisplacement;
+        private Vector3 defeatDirection;
+        private float defeatTravel;
         private float pendingRootYaw;
+        private Vector3 strideHeading;
+        private float strideSpeed;
+        private int strideVersion = -1, strideFrame;
+        private DuelGait strideGait;
+        internal float RequestedSpeed => velocity.magnitude;
+        internal bool UsedStride { get; private set; }
+
+        // Animancer evaluates per rendered frame. Transfer speed, not a displacement
+        // per tick, so multiple physics steps never consume the same full stride.
+        internal void SampleStride(float metres, float seconds)
+        {
+            if (seconds <= 0f || !WantsMovement || CurrentAction != null || IsAirborne) return;
+            strideVersion = ActionVersion;
+            strideFrame = Time.frameCount;
+            strideHeading = velocity.normalized;
+            strideSpeed = metres / seconds;
+            strideGait = Gait;
+        }
         private Pose previousPose;
         private float warpRemaining;
         private float warpYawRemaining;
@@ -55,6 +75,8 @@ namespace DemonsWithin
         public FighterPhase Phase { get; private set; }
         public DuelActionAsset CurrentAction { get; private set; }
         public DuelActionAsset Move => CurrentAction != null && CurrentAction.Attack ? CurrentAction : null;
+        internal bool IsGroundOpener => ComboLength == 1 && Move != null &&
+            Move.Space != ActionSpace.Air && Move.Action != DuelAction.AirDive;
         internal int LastResolvedStrikeIndex => Mathf.Max(0, strikeIndex - 1);
         internal float SecondsUntilStrike
         {
@@ -108,6 +130,7 @@ namespace DemonsWithin
             }
         }
         public int ActionVersion { get; private set; }
+        internal bool WonRound { get; private set; }
         public Vector2 Movement { get; private set; }
         public Vector3 ActualVelocity { get; private set; }
         public bool WantsMovement { get; private set; }
@@ -124,6 +147,7 @@ namespace DemonsWithin
         public DuelAction LastComboInput { get; private set; }
         public DuelActionAsset LastComboTarget { get; private set; }
         public StrikeResult LastComboResult { get; private set; }
+        internal StrikeResult CurrentStrikeResult => strikeResult;
         public int ComboLength { get; private set; }
         public AnimationClip LucyIdle { get; private set; }
         public AnimationClip ReactionClip { get; private set; }
@@ -137,7 +161,11 @@ namespace DemonsWithin
         private DuelCombo SecondaryCombo => styleChain ? null : Loadout.AdditionalCombos;
 
         public event Action<DuelActionAsset, ActionCue> CueReached;
+        internal event Action<DuelActionAsset, int, DuelFighter> ContactReached;
+        internal void MarkContact(DuelActionAsset move, int index, DuelFighter landedOn) =>
+            ContactReached?.Invoke(move, index, landedOn);
         internal event Action<DuelFighter, DuelActionAsset> SwingReached;
+        internal event Action<DuelFighter, DuelActionAsset> SwingSoundReached;
         internal bool HasRootStop { get; set; }
 
         public void SelectStyle(int index)
@@ -210,6 +238,7 @@ namespace DemonsWithin
             motor = GetComponent<CharacterController>();
             Loadout = loadout == null ? DuelLoadout.Default : loadout;
             Health = MaxHealth;
+            WonRound = false;
             CapturePreviousPose();
         }
 
@@ -223,8 +252,14 @@ namespace DemonsWithin
 
         public void ResetFighter(Vector3 position, Quaternion rotation)
         {
+            recoil = default;
+            landingRival = null;
+            defeatDirection = Vector3.zero;
+            defeatTravel = 0f;
+            landingExit = Vector3.zero;
             PlaceForPerformance(position, rotation);
             Health = MaxHealth;
+            WonRound = false;
             Movement = Vector2.zero;
             ClearPosture();
             ActualVelocity = Vector3.zero;
@@ -257,8 +292,11 @@ namespace DemonsWithin
         public bool Step(DuelFighter opponent, Vector2 input, DuelAction action, bool guard, float delta,
             bool targeted = true, bool run = false, Vector3 cameraForward = default, DuelGait? gait = null,
             bool playerControlled = false, bool longDodge = false, bool useStyleRoute = true, bool cancelIntoFootwork = false,
-            bool manualAttackSteering = false, bool slideOnly = false, bool lockAttackTarget = false)
+            bool manualAttackSteering = false, bool slideOnly = false, bool lockAttackTarget = false,
+            bool? committedEvasion = null)
         {
+            landingRival = opponent;
+            UsedStride = false;
             CapturePreviousPose();
             TickPosture(delta);
             blinkCooldown = Mathf.Max(0f, blinkCooldown - delta);
@@ -282,18 +320,19 @@ namespace DemonsWithin
             Vector3 movementBasis = lockedMovement && cameraBasis.sqrMagnitude > .01f ? cameraBasis : basis;
             Vector3 wish = ToWorld(movementBasis, Vector2.ClampMagnitude(input, 1f));
             bool hasSteeringInput = wish.sqrMagnitude > .01f;
-            bool autoFace = lockedAim || (manualAttackSteering || IsAirborne
+            bool autoFace = lockedAim || CarryingAirTarget || (manualAttackSteering || IsAirborne
                 ? !hasSteeringInput
                 : targeted || !hasSteeringInput || Vector3.Dot(wish.normalized, opponentForward) >= .65f);
             bool RecoveryOpen() => playerControlled && CurrentAction?.CanCancelRecovery(ActionFrame) == true;
             bool Start(DuelAction request) => TryBegin(request, opponent, basis, wish, opponentForward,
-                targeted, playerControlled, longDodge, gait == DuelGait.Sprint, useStyleRoute, autoFace, manualAttackSteering, slideOnly);
+                targeted, playerControlled, longDodge, gait == DuelGait.Sprint, useStyleRoute, autoFace, manualAttackSteering,
+                slideOnly, committedEvasion);
 
             if (cancelIntoFootwork && action == DuelAction.None && !IsAirborne && wish.sqrMagnitude > .01f &&
                 RecoveryOpen() && Move?.Space == ActionSpace.Ground)
                 BeginAction(null, FighterPhase.Ready);
 
-            bool consumed = action == DuelAction.AirDive && TryStartAirDive(wish);
+            bool consumed = action == DuelAction.AirDive && TryStartAirDive(wish, opponent);
             if (consumed)
                 action = DuelAction.None;
             else if (action == DuelAction.Dodge && RecoveryOpen() &&
@@ -334,13 +373,19 @@ namespace DemonsWithin
                 }
                 else if (CanAct)
                 {
+                    if (lockAttackTarget && targeted && !IsAirborne && !guard &&
+                        FollowThroughTurn(gaze, delta, hasSteeringInput))
+                        return consumed;
                     if (!IsAirborne)
                         Walk(wish, gaze, targeted, guard, gait ?? (run ? DuelGait.Run : DuelGait.Walk), delta);
                     else if (targeted || wish.sqrMagnitude > .01f)
                         TurnTowards(targeted ? gaze : wish, delta);
                 }
             }
-            if (IsAirDiving)
+            if (IsAirborne && CarryingAirTarget && opponentForward.sqrMagnitude > .01f)
+                transform.rotation = Quaternion.RotateTowards(transform.rotation,
+                    Quaternion.LookRotation(opponentForward), 420f * delta);
+            else if (IsAirDiving)
                 AimAirDive(wish, delta);
             else if (!CanAct && comboOpenerDirection == Vector2.zero && activeBlink == null)
                 SteerAction(lockedAim && Move != null ? Vector3.zero : wish, delta, autoFace);
@@ -393,6 +438,43 @@ namespace DemonsWithin
             return Mathf.Clamp(angle, -turnSpeed * delta, turnSpeed * delta);
         }
 
+        internal AnimationClip TurnMotion { get; private set; }
+        internal float TurnDuration { get; private set; }
+        internal float TurnAge { get; private set; }
+        private float turnSign;
+
+        private bool FollowThroughTurn(Vector3 gaze, float delta, bool moving)
+        {
+            if (gaze.sqrMagnitude < .001f) return false;
+            float error = Vector3.SignedAngle(transform.forward, gaze, Vector3.up);
+            if (TurnMotion == null)
+            {
+                if (Mathf.Abs(error) < (moving ? 55f : 38f)) return false;
+                TurnMotion = Loadout.Animation?.TurnClip(error);
+                if (TurnMotion == null) return false;
+                turnSign = Mathf.Sign(error);
+                TurnDuration = Mathf.Lerp(.30f, .50f, Mathf.InverseLerp(60f, 180f, Mathf.Abs(error)));
+                TurnAge = 0;
+                velocity = Vector3.zero;
+                HasRootStop = false;
+            }
+            if (TurnAge >= TurnDuration || (error * turnSign < -1f && Mathf.Abs(error) < 165f))
+            {
+                TurnMotion = null;
+                return false;
+            }
+            // Follow the live target, never the yaw sampled when the turn began.
+            // Do not wrap to the other shoulder when it passes directly behind us.
+            if (Mathf.Abs(error) > 165f && error * turnSign < 0f)
+                error += turnSign * 360f;
+            float previous = Mathf.SmoothStep(0f, 1f, TurnAge / TurnDuration);
+            TurnAge = Mathf.Min(TurnAge + delta, TurnDuration);
+            float progress = Mathf.SmoothStep(0f, 1f, TurnAge / TurnDuration);
+            float step = error * Mathf.Clamp01((progress - previous) / Mathf.Max(.00001f, 1f - previous));
+            transform.Rotate(0f, Mathf.Clamp(step, -600f * delta, 600f * delta), 0f);
+            return true;
+        }
+
         private void Walk(Vector3 wish, Vector3 gaze, bool targeted, bool guard, DuelGait gait, float delta)
         {
             bool moving = wish.sqrMagnitude > 0.01f;
@@ -417,19 +499,36 @@ namespace DemonsWithin
 
             Vector3 facing = targeted ? gaze : velocity.normalized;
             if (facing.sqrMagnitude > 0.01f)
-                TurnTowards(facing, delta);
+            {
+                if (targeted)
+                    transform.rotation = Quaternion.RotateTowards(transform.rotation, Quaternion.LookRotation(facing),
+                        Mathf.Min(turnSpeed * delta, Quaternion.Angle(transform.rotation, Quaternion.LookRotation(facing)) *
+                            (1f - Mathf.Exp(-19f * delta))));
+                else TurnTowards(facing, delta);
+            }
             if (CurrentAction != null)
                 return;
 
-            MoveCapsule(velocity * delta, delta);
-            velocity = ActualVelocity;
+            Vector3 travel = velocity;
+            if (moving && strideVersion == ActionVersion && strideGait == Gait &&
+                Time.frameCount - strideFrame <= 1 && Vector3.Dot(strideHeading, velocity.normalized) > .86f)
+            {
+                // Only the distance comes from the feet. Keep input steering and wall collision.
+                float pace = velocity.magnitude;
+                travel = velocity.normalized * Mathf.Clamp(strideSpeed, Mathf.Min(.14f, pace), pace * 1.3f);
+                UsedStride = true;
+            }
+            if (!moving) strideVersion = -1;
+            MoveCapsule(travel * delta, delta);
+            if (!UsedStride || ActualVelocity.sqrMagnitude < .25f * travel.sqrMagnitude)
+                velocity = ActualVelocity;
             Vector3 local = transform.InverseTransformDirection(ActualVelocity);
             Movement = targeted ? new Vector2(local.x, local.z) : Vector2.up * ActualVelocity.magnitude;
         }
 
         private bool TryBegin(DuelAction action, DuelFighter opponent, Vector3 basis, Vector3 wish,
             Vector3 opponentForward, bool targeted, bool playerControlled, bool longDodge, bool sprint, bool useStyleRoute,
-            bool autoFace, bool manualAttackSteering, bool slideOnly)
+            bool autoFace, bool manualAttackSteering, bool slideOnly, bool? committedEvasion)
         {
             if (action == DuelAction.Jump)
                 return TryStartJump();
@@ -442,7 +541,8 @@ namespace DemonsWithin
                         longDodge: false, sprint: false, slideOnly: true);
             }
             if (action == DuelAction.Dodge && playerControlled && lucyDodge == null && !IsAirborne &&
-                TryDirectionalDodge(opponent, targeted ? basis : transform.forward, wish, longDodge, sprint))
+                TryDirectionalDodge(opponent, targeted ? basis : transform.forward, wish, longDodge, sprint,
+                    committedEvasion: committedEvasion))
                 return true;
 
             bool backwardDodge = wish.sqrMagnitude < 0.01f ||
@@ -502,7 +602,7 @@ namespace DemonsWithin
             if (openerBlink != null)
                 BeginBlink(openerBlink, targeted ? opponent : null);
             if (styleChain)
-                AdvanceAirRoute(asset, style);
+                AdvanceAirRoute(asset, style, nextAirLink != null);
             return true;
         }
 
@@ -590,10 +690,10 @@ namespace DemonsWithin
             public FighterPhase defenderPhase;
         }
 
-        internal ContinuationCheck TimeGroundContinuation(DuelFighter target, float distance, out DuelAction request)
+        internal ContinuationCheck TimeGroundContinuation(DuelFighter target, float distance, float defendIn,
+            out DuelAction request)
         {
             request = DuelAction.None;
-            float defendIn = target.SecondsUntilCanDefend;
             var check = new ContinuationCheck
             {
                 Result = ContinuationResult.WrongSpace, actionFrame = ActionFrame, buffered = comboInput != DuelAction.None,
@@ -709,8 +809,22 @@ namespace DemonsWithin
             return earliest;
         }
 
+        internal bool CanCopyGroundLink(DuelActionAsset expected, float distance, DuelFighter target)
+        {
+            if (!styleChain || Move == null || target.Phase == FighterPhase.Dodge || target.IsAirborne ||
+                target.Phase == FighterPhase.Down || Loadout.StyleChains == null) return false;
+            foreach (var link in Loadout.StyleChains.Links)
+            {
+                if (link.From != Move || !link.IsValid || link.Input != DuelAction.Quick ||
+                    !link.AllowsInput(Mathf.FloorToInt(ActionFrame), roundRules.GroundComboWindowScale) ||
+                    !link.MatchesResult(strikeResult)) continue;
+                return link.To == expected && distance <= expected.Reach + .12f;
+            }
+            return false;
+        }
+
         internal ComboLink ChooseStyleBranch(DuelFighter target, float distance, DuelAction side,
-            float planTime, out float executionIn, out float window)
+            float planTime, DuelPoseTiming timing, out float executionIn, out float window)
         {
             executionIn = window = 0f;
             if (Loadout.StyleChains == null || target.Phase == FighterPhase.Down)
@@ -742,8 +856,8 @@ namespace DemonsWithin
                 if (closesIn <= untilStart || planTime < untilStart + .02f)
                     continue;
                 float impactIn = untilStart + (float)link.To.HitStart / link.To.Rate;
-                if (target.DodgeWindow &&
-                    (target.CurrentAction.DefenseEnd - target.ActionFrame) / target.CurrentAction.Rate > impactIn)
+                if (target.Phase == FighterPhase.Dodge &&
+                    !timing.Opening(target.Phase,target.ActionVersion,untilStart,impactIn,false))
                     continue;
 
                 float projected = distance + Mathf.Clamp(separation * impactIn, -.30f, .65f);
@@ -831,7 +945,7 @@ namespace DemonsWithin
             int length = ActionLength;
             if (before >= length)
             {
-                if (IsAirDiving)
+                if (IsAirDiving || Phase == FighterPhase.Stagger && CarriedByHit)
                     return;
                 if (Phase is not (FighterPhase.Guard or FighterPhase.Down or FighterPhase.Broken))
                 {
@@ -867,7 +981,7 @@ namespace DemonsWithin
             }
         }
 
-        public void AdvanceDefeat(float delta)
+        public void AdvanceDefeat(float delta, DuelFighter fallen = null)
         {
             CapturePreviousPose();
             if (Phase == FighterPhase.Down)
@@ -879,6 +993,18 @@ namespace DemonsWithin
 
             if (isRehearsal)
                 return;
+            // The winner is no longer driven by Step(). Let the strike settle without
+            // consuming buffered inputs, steering into the body or starting a second hit.
+            if (!WonRound && Move?.Space == ActionSpace.Ground)
+                actionLengthOverride = Mathf.Min(ActionLength, Mathf.CeilToInt(ActionFrame + Move.Rate * .84f));
+            WonRound = true;
+            Movement = Vector2.zero;
+            ActualVelocity = velocity = Vector3.zero;
+            WantsMovement = false;
+            Gait = DuelGait.Walk;
+            comboInput = DuelAction.None;
+            pendingRootDisplacement = Vector3.zero;
+            pendingRootYaw = 0f;
             if (IsAirborne || HasRootJump)
             {
                 if (CurrentAction != null || Phase != FighterPhase.Ready)
@@ -888,12 +1014,45 @@ namespace DemonsWithin
                 verticalSpeed = Mathf.Min(verticalSpeed, 0f);
                 StepFlight(Vector3.zero, delta);
             }
-            if (Phase == FighterPhase.Landing)
+            else if (Move?.Space == ActionSpace.GroundLaunch)
+                LandFromFlight();
+            else if (Phase is FighterPhase.Guard or FighterPhase.Broken or FighterPhase.Dodge)
+                BeginAction(null, FighterPhase.Ready);
+            if (CurrentAction != null)
                 AdvanceAction(delta);
+            if (!IsAirborne && Phase == FighterPhase.Ready && AttackRecoveryVersion != ActionVersion)
+            {
+                // Finish the authored strike first. The same in-place clips as normal play
+                // turn the winner back to the opponent before relaxing the fighting stance.
+                if (fallen != null && fallen.Health == 0 && fallen.Phase == FighterPhase.Down &&
+                    FollowThroughTurn(Planar(fallen.transform.position - transform.position), delta, false))
+                    return;
+                AttackRecoveryMotion = null;
+                AttackRecoveryVersion = ActionVersion;
+            }
         }
 
-        public StrikeResult AssessStrike(DuelFighter target)
+        internal enum Clearance { Unmeasured, Contact, Range, Side, Height, Behind, Wall }
+        internal struct LaunchCheck
         {
+            internal Clearance Axis;
+            internal float Metres;
+            internal void Observe(Vector3 gap, float radius, bool behind, bool touched, bool blocked)
+            {
+                float distance = touched ? 0f : Mathf.Max(0f, gap.magnitude - radius);
+                if (Axis != Clearance.Unmeasured && Metres <= distance && !blocked) return;
+                Metres = distance;
+                Axis = blocked ? Clearance.Wall : touched ? Clearance.Contact :
+                    gap.y > Mathf.Max(gap.x, gap.z) ? Clearance.Height :
+                    gap.x > gap.z ? Clearance.Side : behind ? Clearance.Behind : Clearance.Range;
+            }
+        }
+
+        public StrikeResult AssessStrike(DuelFighter target) => AssessStrike(target, out _);
+
+        internal StrikeResult AssessStrike(DuelFighter target, out LaunchCheck check)
+        {
+            check = default;
             DuelActionAsset attack = Move;
             if (attack == null || float.IsPositiveInfinity(strikeStepStart))
                 return StrikeResult.None;
@@ -906,7 +1065,7 @@ namespace DemonsWithin
                 bool inWindow = frame < window.y || strikeStepStart + FrameTolerance < window.x;
                 if (window.x < window.y && inWindow)
                 {
-                    StrikeResult result = ResolveStrike(target, attack, strikeIndex);
+                    StrikeResult result = ResolveStrike(target, attack, strikeIndex, ref check);
                     if (result != StrikeResult.None)
                         return ConsumeStrike(result);
                     if (frame < window.y)
@@ -919,13 +1078,18 @@ namespace DemonsWithin
             return StrikeResult.None;
         }
 
-        private StrikeResult ResolveStrike(DuelFighter target, DuelActionAsset attack, int index)
+        private StrikeResult ResolveStrike(DuelFighter target, DuelActionAsset attack, int index, ref LaunchCheck check)
         {
             if (blinkObstructed)
                 return StrikeResult.Miss;
             Vector3 offset = Planar(target.transform.position - transform.position);
-            bool intersects = attack.HitBoxForStrike(index).Intersects(transform, target.motor);
-            if (intersects && (activeBlink != null || attack.Action == DuelAction.AirDive) && HasWallBetween(target))
+            bool intersects = attack.HitBoxForStrike(index).Test(transform, target.motor, Vector3.zero,
+                out var gap, out float radius, out bool behind);
+            bool blocked = intersects && (activeBlink != null || attack.Action == DuelAction.AirDive ||
+                attack.Space != ActionSpace.Ground) && HasWallBetween(target);
+            if (attack.Space == ActionSpace.GroundLaunch)
+                check.Observe(gap, radius, behind, intersects, blocked);
+            if (blocked)
                 return StrikeResult.Miss;
             if (target.ConfirmPerfectDodge(this, intersects))
                 return StrikeResult.Dodged;
@@ -953,6 +1117,8 @@ namespace DemonsWithin
             if (Health == 0)
             {
                 ClearPosture();
+                defeatDirection = -Planar(directionFromAttacker).normalized;
+                defeatTravel = 0f;
                 BeginAction(GetMove(DuelAction.Knockout), FighterPhase.Down);
             }
             else if (result == StrikeResult.Hit)
@@ -995,11 +1161,18 @@ namespace DemonsWithin
             if (!motor.isGrounded || IsAirborne ||
                 (CurrentAction?.ApplyRootHeight == true && (isRehearsal || CurrentAction.Space == ActionSpace.Ground)))
                 return false;
+            return TryFloor(position, out height);
+        }
+
+        private bool TryFloor(Vector3 position, out float height)
+        {
+            height = position.y;
             float sole = position.y + (motor.center.y - motor.height * 0.5f) * transform.lossyScale.y;
             float probe = motor.skinWidth + .12f;
             Vector3 origin = new(position.x, sole + probe, position.z);
             if (!Physics.Raycast(origin, Vector3.down, out RaycastHit hit, probe * 2f,
-                    Physics.DefaultRaycastLayers, QueryTriggerInteraction.Ignore) || hit.normal.y < .5f)
+                    Physics.DefaultRaycastLayers, QueryTriggerInteraction.Ignore) || hit.normal.y < .5f ||
+                hit.collider.GetComponentInParent<DuelFighter>() != null)
                 return false;
             height = hit.point.y;
             return true;
@@ -1011,7 +1184,11 @@ namespace DemonsWithin
         {
             if (CurrentAction == null || Phase == FighterPhase.Dodge)
                 return;
+            // The fixed-step launch track already owns planar displacement.
+            if (launchRoot != null) return;
             Vector3 translation = Planar(deltaPosition) * CurrentAction.RootTranslationScale(Loadout.AttackRootMotionMultiplier);
+            if (Phase == FighterPhase.Stagger && !IsAirborne)
+                translation = recoil.Sample(translation);
             if (CurrentAction.ApplyRootHeight && (isRehearsal || CurrentAction.Space == ActionSpace.Ground))
                 translation.y = deltaPosition.y * CurrentAction.RootTranslationScale(AttackRootHeightScale);
             pendingRootDisplacement += transform.InverseTransformDirection(translation);
@@ -1084,10 +1261,39 @@ namespace DemonsWithin
             }
 
             Vector3 displacement = transform.TransformDirection(pendingRootDisplacement);
+            if (Phase == FighterPhase.Down && !isRehearsal && defeatDirection.sqrMagnitude > .1f)
+            {
+                // The knockdown was authored on the floor. On an aerial finish its
+                // lateral roll used to send the victim back across the attacker.
+                // Keep the clip's timing and constrain travel to the impact side.
+                float distance = Planar(displacement).magnitude;
+                if (IsAirborne || defeatTravel > 0f)
+                {
+                    float drift = Mathf.Min(distance * .38f, Mathf.Max(0, .82f - defeatTravel));
+                    displacement = defeatDirection * drift + Vector3.up * displacement.y;
+                    defeatTravel += drift;
+                }
+                else
+                {
+                    float inbound = Vector3.Dot(displacement, defeatDirection);
+                    if (inbound < 0f) displacement -= defeatDirection * inbound;
+                }
+            }
             if (IsAirDiving)
                 StepAirDive(delta);
             else if (!isRehearsal && (HasRootJump || IsAirborne || action?.Space == ActionSpace.GroundLaunch))
             {
+                // Launch roots already pass through StepFlight while both fighters
+                // are grounded. At point-blank range, a wide lateral step in the
+                // takeoff clip could carry the attacker around a stationary target.
+                // Retain only its own forward progress. Never pull the target or
+                // apply the ground lunge warp. After a hit the air chain takes over.
+                if (launchRoot != null)
+                    displacement = TakeoffStep(action, opponent, frame, nextFrame);
+                else if (lockedAim && action?.Space == ActionSpace.GroundLaunch &&
+                    !IsAirborne && opponent != null && !opponent.IsAirborne &&
+                    opponent.Phase != FighterPhase.Down)
+                    displacement = ConstrainAttackTravel(displacement, opponent, contactDistance);
                 if (action?.CanMotionWarp == true && opponent != null && opponent.IsAirborne &&
                     opponent.Phase != FighterPhase.Down && Mathf.Abs(opponent.transform.position.y - transform.position.y) <= .75f)
                 {
@@ -1098,7 +1304,7 @@ namespace DemonsWithin
                         displacement += warp.Correction(warp.Window(action), frame, nextFrame, transform.position,
                             transform.forward, opponent.transform.position, contactDistance, displacement, ref warpRemaining);
                 }
-                StepFlight(ConstrainAirChainTravel(Planar(displacement)) + airSteering, delta);
+                StepFlight(ConstrainAirChainTravel(Planar(displacement) + airSteering, delta), delta);
             }
             else
             {
@@ -1108,6 +1314,11 @@ namespace DemonsWithin
                         lockedAim && !isRehearsal && action.CanMotionWarp ? opponent : null;
                     lockedTravelStop = activeBlink != null && blinkTarget != null ? BlinkStopDistance(blinkTarget, activeBlink) :
                         action.MotionWarp?.StopDistance(contactDistance) ?? contactDistance;
+                    if (action.Action == DuelAction.AirDive && diveRival != null)
+                    {
+                        lockedTravelTarget = diveRival;
+                        lockedTravelStop = Mathf.Max(lockedTravelStop, DiveClearance(diveRival));
+                    }
                     displacement = ConstrainLockedAttackTravel(displacement);
                 }
                 if (activeBlink == null && warp?.Enabled == true && !opponent.IsAirborne && action.CanMotionWarp)
@@ -1155,7 +1366,21 @@ namespace DemonsWithin
         private CollisionFlags MoveCapsule(Vector3 displacement, float delta, bool animatedHeight = false)
         {
             Vector3 before = transform.position;
+            if (animatedHeight && IsAirborne && displacement.y < 0f && landingRival != null)
+                displacement = SteerLanding(displacement, delta);
             CollisionFlags flags = motor.Move(displacement + (animatedHeight ? Vector3.zero : Vector3.down * (2f * delta)));
+            if (animatedHeight && IsAirborne && (flags & CollisionFlags.Below) != 0)
+            {
+                if (TryFloor(transform.position, out _))
+                    landingExit = Vector3.zero;
+                else
+                {
+                    // A controller can report Below on a character's cap. Never fire a floor event there.
+                    flags &= ~CollisionFlags.Below;
+                    if (landingExit != Vector3.zero && Planar(transform.position - before).magnitude < delta)
+                        landingExit = Vector3.Cross(Vector3.up, landingExit);
+                }
+            }
             ActualVelocity = Planar(transform.position - before) / Mathf.Max(0.0001f, delta);
             return flags;
         }
@@ -1181,9 +1406,13 @@ namespace DemonsWithin
 
         private void BeginAction(DuelActionAsset action, FighterPhase phase, AnimationClip reaction = null, bool rehearsal = false)
         {
+            recoil = default;
             if (comboInput != DuelAction.None && phase is FighterPhase.Stagger or FighterPhase.Down or FighterPhase.Broken)
                 ReportCombo(ComboFeedback.Interrupted, comboInput);
             CurrentAction = action;
+            launchRoot = !rehearsal && action?.Space == ActionSpace.GroundLaunch
+                ? Loadout.Air?.LaunchRoot(action) : null;
+            TurnMotion = null;
             actionLengthOverride = 0;
             if (action != null)
                 lockedTravelTarget = null;
@@ -1226,6 +1455,22 @@ namespace DemonsWithin
 
         private void EmitCues(DuelActionAsset action, float before, float after)
         {
+            if (WonRound && action.Attack) return;
+            // A whoosh has an attack of its own. Its crest should precede contact
+            // even when the corresponding visible trail starts just two frames early.
+            if (SwingSoundReached != null && action.Attack && action.ResolveWind() != StrikeWind.Off)
+            {
+                float lead = action.Action == DuelAction.AirDive ? .165f :
+                    action.Space == ActionSpace.GroundLaunch ? .118f : action.HeavyImpact ? .107f : .08f;
+                for (int i = 0; i < action.StrikeCount; ++i)
+                {
+                    var window = action.StrikeWindow(i);
+                    int prior = i == 0 ? 0 : action.StrikeWindow(i-1).y;
+                    float frame = Mathf.Max(prior, window.x - action.Rate * lead);
+                    if (window.x < window.y && before < frame && after >= frame)
+                        SwingSoundReached.Invoke(this, action);
+                }
+            }
             if (action.Attack && before < action.StrikeWindFrame && after >= action.StrikeWindFrame)
                 SwingReached?.Invoke(this, action);
             if (action.Attack && action.ResolveWind() != StrikeWind.Off)

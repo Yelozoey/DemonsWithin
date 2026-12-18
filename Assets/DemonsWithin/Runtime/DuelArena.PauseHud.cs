@@ -18,6 +18,7 @@ namespace DemonsWithin
                 lucyPanel.Toggle();
 
             paused = true;
+            effects?.Sound?.Select();
             leavingPause = false;
             pauseInputFrame = Time.frameCount;
             timeScaleBeforePause = Time.timeScale;
@@ -38,10 +39,12 @@ namespace DemonsWithin
                 return;
 
             paused = false;
+            PlayerPrefs.Save();
             pauseInputFrame = Time.frameCount;
             Time.timeScale = timeScaleBeforePause;
             if (!restoreInput)
                 return;
+            effects?.Sound?.Select();
 
             Cursor.lockState = cursorBeforePause;
             Cursor.visible = cursorWasVisible;
@@ -83,13 +86,14 @@ namespace DemonsWithin
             GUI.depth = -100;
             Fill(new Rect(0, 0, Screen.width, Screen.height), DuelUi.Color("pause.shade", new Color(.024f, .028f, .048f, .68f)));
             float width = Mathf.Min(300f, Screen.width - 24f);
-            const float height = 184f;
+            const float height = 288f;
             var panel = new Rect((Screen.width - width) * .5f, (Screen.height - height) * .5f, width, height);
             using var layout = new DuelUi.Layout("combat.pause", panel);
             DuelInterface.Panel(panel, DuelInterface.Coral, true);
             GUI.Label(new Rect(panel.x, panel.y + 14f, width, 36f), DuelUi.Text("pause.title", "暂停"), pauseTitle);
-            var continueRect = new Rect(panel.x + 24f, panel.y + 66f, width - 48f, 38f);
-            var menuRect = new Rect(continueRect.x, panel.y + 116f, continueRect.width, 38f);
+            DuelAudioSettings.Draw(new Rect(panel.x+24f, panel.y+62f, width-48f, 28f), pauseButton);
+            var continueRect = new Rect(panel.x + 24f, panel.y + 171f, width - 48f, 38f);
+            var menuRect = new Rect(continueRect.x, panel.y + 221f, continueRect.width, 38f);
             if (!quitPending && !leavingPause && PauseButton(continueRect, DuelUi.Text("pause.continue", "继续"), DuelInterface.Cyan))
                 EndPause(restoreInput: true);
             if (paused && !quitPending && !leavingPause && PauseButton(menuRect, DuelUi.Text("pause.menu", "返回主菜单"), DuelInterface.Coral))
@@ -100,6 +104,7 @@ namespace DemonsWithin
         private void LeavePausedRound()
         {
             leavingPause = true;
+            SaveStyle();
             RecordUnfinishedRound("menu");
             DuelNavigation.OpenMenu();
         }

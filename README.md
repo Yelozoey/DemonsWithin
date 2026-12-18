@@ -55,6 +55,10 @@ Ollama 通过本机 `127.0.0.1:11434` 提供 `qwen2.5:1.5b`。脚本检查服务
 Web 界面内置的 `DuelWebFont` 由 Noto Sans SC 转为静态常规字重并重新命名。[字体来源](https://github.com/google/fonts/tree/main/ofl/notosanssc) · [SIL OFL 1.1](Docs/Licenses/NotoSansSC-OFL.txt)
 
 - [长期开发路线图与一周交付计划](Docs/Roadmap.md)
+- [游戏内对局回放、时间轴与双视角](Tools/DuelReplay.md)
+- [本局模仿、滑步跟随和出招节奏](Docs/OpponentAdaptation.md#本局模仿) · [72 局对照](Tools/DuelTelemetry.md#单局模仿对照)
+- [跨局记忆与换招](Docs/OpponentAdaptation.md#跨局记忆) · 主菜单「设置」可选择三份本地档案，默认只在本局学习
+- [实时模型融合](Docs/LlmTactics.md#实时风格融合) · [三模式实战对照](Tools/DuelTelemetry.md#实时模型融合对照)
 - [开发文档](Docs/Development.md)
 - [开发经验](Docs/DevelopmentLessons.md)
 - [LLM 策略配置](Docs/LlmTactics.md)

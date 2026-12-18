@@ -107,7 +107,9 @@ namespace DemonsWithin
 
         private bool HasWallBetween(DuelFighter target)
         {
-            Vector3 from = transform.position + Vector3.up * CurrentAction.HitBox.Center.y;
+            Vector3 from = CurrentAction != null
+                ? transform.position + Vector3.up * CurrentAction.HitBox.Center.y
+                : transform.TransformPoint(motor.center);
             Vector3 to = target.transform.TransformPoint(target.motor.center);
             Vector3 ray = to - from;
             float length = ray.magnitude;

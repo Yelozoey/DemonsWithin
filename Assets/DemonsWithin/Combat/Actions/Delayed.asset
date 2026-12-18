@@ -18,6 +18,8 @@ MonoBehaviour:
   Attack: 1
   HitStart: 17
   HitEnd: 24
+  ContactFrames:
+  - 17.6
   DefenseStart: 0
   DefenseEnd: 0
   Reach: 1.9

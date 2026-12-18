@@ -21,6 +21,27 @@ namespace DemonsWithin
         private Vector2 origin, offsetFrom, offsetTo;
         private Vector3 weightsFrom, weightsTo;
         private float elapsed, duration, targetOpacity = 1f;
+        private CanvasGroup entrance;
+        private float revealTime;
+        private Vector2 revealOffset;
+
+        internal void Enter(int index)
+        {
+            if (entrance == null && !visual.TryGetComponent(out entrance))
+                entrance = visual.gameObject.AddComponent<CanvasGroup>();
+            revealTime = -.041f * index;
+            AnimateEntrance(0f);
+        }
+
+        private void AnimateEntrance(float dt)
+        {
+            revealTime = Mathf.Min(revealTime + dt, .21f);
+            float t = Mathf.Clamp01(revealTime / .21f);
+            entrance.alpha = Mathf.SmoothStep(0f, 1f, t);
+            Vector2 slide = new(-22f * Mathf.Pow(1f - t, 3f), 0f);
+            visual.anchoredPosition += slide - revealOffset;
+            revealOffset = slide;
+        }
 
         protected override void Awake()
         {
@@ -97,7 +118,7 @@ namespace DemonsWithin
                 return;
 
             weightsFrom = new Vector3(idle.alpha, hover.alpha, pressed.alpha);
-            offsetFrom = visual.anchoredPosition - origin;
+            offsetFrom = visual.anchoredPosition - origin - revealOffset;
             weightsTo = weights;
             offsetTo = offset;
             targetOpacity = opacity;
@@ -112,6 +133,8 @@ namespace DemonsWithin
 
         private void Update()
         {
+            if (entrance != null && revealTime < .21f)
+                AnimateEntrance(Time.unscaledDeltaTime);
             if (elapsed >= duration)
                 return;
             elapsed = Mathf.Min(elapsed + Time.unscaledDeltaTime, duration);
@@ -125,7 +148,7 @@ namespace DemonsWithin
             idle.alpha = weights.x;
             hover.alpha = weights.y;
             pressed.alpha = weights.z;
-            visual.anchoredPosition = origin + Vector2.LerpUnclamped(offsetFrom, offsetTo, progress);
+            visual.anchoredPosition = origin + revealOffset + Vector2.LerpUnclamped(offsetFrom, offsetTo, progress);
         }
     }
 }

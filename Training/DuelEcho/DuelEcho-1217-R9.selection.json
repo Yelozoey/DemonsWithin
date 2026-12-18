@@ -1,0 +1,14 @@
+{
+  "local": "2026-12-17 12:51:03 +08:00",
+  "sha256": "8539581656009D0FB3883DB4767AD497EB1314021E4E06631348E92827A27592",
+  "harness": "937927B3E3CB1819351577610C7F3F1E1823092D0B1812875641586AAF554796",
+  "worker": "4D5B22302461FCEE618512D67EB5EDCD16ADC07875A0DDD90898D8990714E0C5",
+  "engine": "51BE41FE66484AB0B5EAFFB82E4626E36F3B1BFE466F473014995F9CF77159A4",
+  "initial": "EBF32B0B67F82CF3415129F21FF9AA2D6BBD48CD5C4E95FA487E216BE78AE53A",
+  "dataset": "F12B68E6D96C59B7F127F1525A30947E26EBBE3C6F4E3E1EF71EE603620B390E",
+  "batch": "bt22",
+  "scripts": "spiral:burstspan3x3 late:burstfeintreverseslipspan4x2 pause:burstsparseslipspan3x1 rush:burstreversespan2x0 feign:burstdriftslipspan3x0 narrow:burstsparsereversespan4x1",
+  "order": "R9 / R8",
+  "readout": "先固定新权重、独立脚本和程序。比较完整答复、真实出手、受击后被拦时长、模仿伤害和画像。离线再用原版、R8、R9 对同一批实战输入和三种模仿结果作答。对于相同脚本两局顺序互换。",
+  "qualification": "只用训练和开发集选权重。若后续根据此批结果调整，另留新对局验证。"
+}

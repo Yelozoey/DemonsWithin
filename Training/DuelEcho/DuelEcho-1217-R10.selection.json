@@ -1,0 +1,14 @@
+{
+  "local": "2026-12-17 13:18:32 +08:00",
+  "sha256": "215903520198E9187673E913037F0F16893181A7941A928FD3A3FF9EADDFE9BF",
+  "harness": "937927B3E3CB1819351577610C7F3F1E1823092D0B1812875641586AAF554796",
+  "worker": "4D5B22302461FCEE618512D67EB5EDCD16ADC07875A0DDD90898D8990714E0C5",
+  "engine": "3923E0DB52E61F6E0723F6B99F8925B538FB93EFF242837BF39EB861EA76C488",
+  "initial": "8539581656009D0FB3883DB4767AD497EB1314021E4E06631348E92827A27592",
+  "dataset": "EBCA39B63AD7345EE4A23D4B0B9259DAC4E41941A64FD0A99B95CA35AADF3A7F",
+  "batch": "bt26",
+  "scripts": "brawl:burstspan3x0 pivot:burstfeintspan3x3 sidestep:burstslipspan3x2 wind:burstdriftreversespan4x1 flank:burstreversespan4x3 space:burstsparsespan3x1",
+  "order": "R10 / R9",
+  "readout": "每个新脚本交替先后，在同一套修正过防御与还手机会的 Unity 执行器上实战。原版、R9、R10 另对相同输入独立生成，重点对比防御选择、下次换招与执行、动作完整率、真实延迟、承伤、画像，不以增加防御率为选拔标准。四联反例另算。",
+  "qualification": "只用训练和开发集选权重。若后续根据此批结果调整，另留新对局验证。"
+}

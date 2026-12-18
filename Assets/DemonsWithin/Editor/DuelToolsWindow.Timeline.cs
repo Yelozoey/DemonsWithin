@@ -242,6 +242,7 @@ namespace DemonsWithin.Editor
                 {
                     Field(data, "Space", "起手空间");
                     Field(data, "Impact", "命中力度");
+                    Field(data, "ContactFrames", "命中停顿帧（逐段，限判定窗内）");
                     Field(data, "Wind", "攻击风效");
                     if (action.Wind != StrikeWind.Off)
                         Field(data, "WindFrame", $"风效帧（-1 自动为 {Mathf.Max(0, action.HitStart - 2)} 帧）");

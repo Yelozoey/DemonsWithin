@@ -23,7 +23,12 @@ namespace DemonsWithin
                 return false;
 
             breakRemaining = roundRules.PostureBreakDuration;
-            BeginAction(GetMove(DuelAction.CounterStun), FighterPhase.Broken);
+            // A confirmed hit already chose a directional or airborne reaction.
+            // CounterStun adds a long grounded retreat which breaks the next link.
+            if (Phase == FighterPhase.Stagger && CurrentAction?.Action == DuelAction.HitStun)
+                Phase = FighterPhase.Broken;
+            else
+                BeginAction(GetMove(DuelAction.CounterStun), FighterPhase.Broken);
             return true;
         }
 

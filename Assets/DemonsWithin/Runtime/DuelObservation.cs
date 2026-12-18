@@ -66,12 +66,18 @@ namespace DemonsWithin
                 return;
             }
 
-            if (pending == null || pending.Status != OpportunityStatus.Eligible || pending.Response != DuelResponse.Wait)
+            if (pending == null || pending.Status != OpportunityStatus.Eligible)
                 return;
+            // Only call it early when we have actually seen the parry end before
+            // contact. An unresolved parry is never classified by its future window.
+            if (pending.Response == DuelResponse.Parry && player.Phase != FighterPhase.Parry &&
+                step > pending.ResponseStep)
+                pending.Response = DuelResponse.EarlyParry;
+            if (pending.Response != DuelResponse.Wait) return;
 
             if (player.ActionVersion != playerVersionBefore)
             {
-                DuelResponse response = ResponseFor(player, demon, delta);
+                DuelResponse response = ResponseFor(player);
                 if (response != DuelResponse.Wait)
                 {
                     RecordResponse(step, demon.ActionFrame, response);
@@ -79,7 +85,7 @@ namespace DemonsWithin
                 }
             }
 
-            if (player.Movement.sqrMagnitude <= 0.01f)
+            if (player.CurrentAction != null || player.IsAirborne || player.ActualVelocity.sqrMagnitude <= .01f)
                 return;
 
             Vector3 away = Vector3.ProjectOnPlane(playerBefore - demonBefore, Vector3.up).normalized;
@@ -165,7 +171,7 @@ namespace DemonsWithin
             pending.ResponseFrame = frame;
         }
 
-        private static DuelResponse ResponseFor(DuelFighter player, DuelFighter demon, float delta)
+        private static DuelResponse ResponseFor(DuelFighter player)
         {
             if (player.Move != null)
                 return DuelResponse.Attack;
@@ -175,13 +181,7 @@ namespace DemonsWithin
                 case FighterPhase.Guard: return DuelResponse.Guard;
                 case FighterPhase.Dodge: return DuelResponse.Dodge;
                 case FighterPhase.Mikiri: return DuelResponse.Mikiri;
-                case FighterPhase.Parry:
-                    DuelActionAsset opener = demon.Move;
-                    DuelActionAsset parry = player.CurrentAction;
-                    // Both actions have already advanced by this step when observed.
-                    float untilContact = (opener.HitStart - demon.ActionFrame) / opener.Rate;
-                    float untilParryCloses = (parry.DefenseEnd - player.ActionFrame) / parry.Rate;
-                    return untilContact > untilParryCloses + delta ? DuelResponse.EarlyParry : DuelResponse.Parry;
+                case FighterPhase.Parry: return DuelResponse.Parry;
                 default: return DuelResponse.Wait;
             }
         }

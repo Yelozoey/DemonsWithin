@@ -48,7 +48,7 @@ MonoBehaviour:
   DodgeTurnEnd: 0
   Motions:
   - Frame: 0
-    Clip: {fileID: 7172315387746160803, guid: c9a139ea11262014ca258065f7b47463, type: 3}
+    Clip: {fileID: 959511169626303400, guid: e0e95bef442702845b14ec423317f978, type: 3}
     ClipIn: 0
     ClipOut: 0.48
     Fade: 0.075

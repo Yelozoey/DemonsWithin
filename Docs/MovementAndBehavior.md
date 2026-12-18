@@ -8,7 +8,7 @@
 
 玩家在地面按空格使用 `Slide` 方向动画。带方向键时向输入方向滑步，单按空格则向后滑步。空中仍可用右键下踢，落地后可滑步。心魔可从已配置的地面闪避动作中选招。
 
-模型、地面标记和镜头使用相同的插值位姿，Animancer 每渲染帧取样。攻击根位移按固定步提交到胶囊，地面攻击收招淡入会在同一渲染帧提交余下根位移。贴墙或贴人时，胶囊随碰撞结果移动，双腿通过 IK 保持脚位并依次抬步收回。走跑的循环速率由胶囊实际速度和表现配置的 Reference Speed 决定。靶向移动在方向分界加入滞后区，切换走路循环时保留步态相位。[Unity CharacterController.Move](https://docs.unity3d.com/ScriptReference/CharacterController.Move.html) · [Epic 步幅修正与胶囊速度](https://dev.epicgames.com/documentation/unreal-engine/pose-warping-in-unreal-engine)
+模型、地面标记和镜头使用相同的插值位姿，Animancer 每渲染帧取样。攻击根位移按固定步提交到胶囊，地面攻击收招淡入会在同一渲染帧提交余下根位移。贴墙或贴人时，胶囊随碰撞结果移动，双腿通过 IK 保持脚位并依次抬步收回。八方向走跑使用 Root 片段。Animancer 根据目标速度、剪辑根速度、角色比例调整播放速率。FighterRootMotion 在每个渲染帧采集平面根位移，DuelFighter.SampleStride 以速度形式交给固定步。移动方向仍服从输入，碰撞仍以胶囊为准。重定向、混合和转身时，RecoveryFootPlacement 限制支撑脚的水平滑移，抬脚时释放。靶向移动在方向分界加入滞后区，切换走路循环时保留步态相位。[Unity CharacterController.Move](https://docs.unity3d.com/ScriptReference/CharacterController.Move.html) · [Epic 步幅修正与胶囊速度](https://dev.epicgames.com/documentation/unreal-engine/pose-warping-in-unreal-engine)
 
 ## 动画的水平根参考
 
@@ -20,9 +20,13 @@
 
 刹停和跳跃落地的症状、回退过的修法与复测步骤见[开发经验](DevelopmentLessons.md)。
 
-## 自由镜头
+## 双人锁定与自由镜头
 
-自由视角从右肩后方看向角色胸口，鼠标控制绕转。中键切换到跟踪双方的锁定视角。锁定镜头沿双方连线取景，侧向和向后距离分别使用基准臂长的 0.64 和 0.98 倍。普通走跑、冲刺和锁定的默认垂直 FOV 分别是 **44°、50°、47°**。两个镜头和 Cinemachine 输出都以世界 Y 轴确定画面竖直方向。Shift 加方向键实际进入冲刺后，镜头暂时切到较宽的自由视角。停止冲刺后自动恢复锁定，冲刺期间也可以用中键解除锁定。自由视角下停止冲刺时，FOV 向普通角度回落。
+对战默认锁定双方，中键切换自由视角。锁定时沿双方连线斜向取景，贴身交叉时保持上一条稳定轴线，战斗连线的跟随转速上限为 112°/秒。焦点和连线分别阻尼，镜头距离留出 0.13 米缓冲。根据屏幕宽高比和两人头脚位置计算取景距离，拉远快、推近慢。升空后减小俯角，双方落地后平滑回到地面构图。Shift 冲刺会拉远锁定镜头，保持当前模式。
+
+场边的隐形 Boundary 碰撞盒只限制角色移动。两个机位沿镜头臂检测遮挡时都略过这些碰撞盒，继续检查后面的实体障碍，避免侧滑到场边时镜头突然推近。
+
+自由视角从右肩后方看向角色胸口，鼠标控制绕转。普通走跑、冲刺和锁定的默认垂直 FOV 分别是 **44°、50°、47°**。两个镜头和 Cinemachine 输出都以世界 Y 轴确定画面竖直方向。自由视角下停止冲刺时，FOV 向普通角度回落。
 
 训练场和对战场按 **F5** 打开 Camera 面板。三个目标角度可在 **25°–85°** 内设定。首次加载旧预设时，三个角度会各减 4°，下限仍是 25°。`FOV response` 控制自由镜头进出冲刺的响应，默认 **5.7/s**，约 0.4 秒完成 90% 的视野变化。`Mode blend` 控制自由与锁定镜头之间的 Cinemachine 淡化，默认 **0.35 秒**。滑杆即时生效，可保持面板打开并用 WASD + Shift 试跑。按 Done、F5 或 Esc 关闭并保存到本机，Restore defaults 恢复场景默认值。
 

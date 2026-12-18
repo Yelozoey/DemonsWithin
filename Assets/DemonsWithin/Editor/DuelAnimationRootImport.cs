@@ -35,9 +35,20 @@ namespace DemonsWithin.Editor
 
             bool isInplaceBattle = assetPath.StartsWith(InplaceBattles, StringComparison.OrdinalIgnoreCase);
             bool isDiveLoop = assetPath.Equals(DiveLoop, StringComparison.OrdinalIgnoreCase);
+            bool turnInPlace = assetPath.StartsWith("Assets/Lucy/Animation/Movement/Inplace/Lucy_Turn",
+                StringComparison.OrdinalIgnoreCase);
             bool changed = false;
             foreach (var clip in clips)
             {
+                // Keep yaw out of the retargeted hips. The capsule follows the live
+                // target and Animancer supplies the pivot footwork.
+                if (turnInPlace && clip.lockRootRotation && clip.name is
+                    "Lucy_TurnL_90_Inplace" or "Lucy_TurnR_90_Inplace" or
+                    "Lucy_TurnL_180_Inplace" or "Lucy_TurnR_180_Inplace")
+                {
+                    clip.lockRootRotation = false;
+                    changed = true;
+                }
                 if (isDiveLoop && (!clip.loopTime || !clip.loopPose))
                 {
                     clip.loopTime = true;

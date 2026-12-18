@@ -32,7 +32,7 @@ Material:
     m_Floats:
     - _BloodMoon: 1
     - _CloudWeight: 0.185
-    - _MoonRadius: 0.068
+    - _MoonRadius: 0.101
     - _ShowClouds: 1
     m_Colors:
     - _CloudLight: {r: 0.59, g: 0.195, b: 0.237, a: 1}
@@ -43,7 +43,7 @@ Material:
     - _MoonLight: {r: 3.42, g: 0.39, b: 0.155, a: 1}
     - _SkyHorizon: {r: 0.27450982, g: 0.1254902, b: 0.2, a: 1}
     - _SkyTop: {r: 0.071, g: 0.039, b: 0.075, a: 1}
-    - _SunDirection: {r: -0.29978648, g: 0.2548185, b: 0.9193452, a: 0}
+    - _SunDirection: {r: -0.295, g: 0.148, b: 0.944, a: 0}
     - _SunHorizon: {r: 0.409, g: 0.108, b: 0.153, a: 1}
   m_BuildTextureStacks: []
   m_AllowLocking: 1

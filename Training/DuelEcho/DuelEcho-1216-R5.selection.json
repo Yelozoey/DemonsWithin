@@ -1,0 +1,11 @@
+{
+  "started": "2026-12-16T22:26:14.3263462+08:00",
+  "baseline": "183715C435899236895DA3869489CC30AC241476B4971A20285B1A462818A5B4",
+  "weights": "FCA6F8263416E3977F5C590AC0288FEA8ED6BA1F2E3D734C70347331051ED162",
+  "wrapper": "0AAD47C23B1B5EC55FFB63F6D99DF4DB7804F11B6F93175CFAFC42DE8E74FAC7",
+  "worker": "4D5B22302461FCEE618512D67EB5EDCD16ADC07875A0DDD90898D8990714E0C5",
+  "split": "C9BE2E29257AB923FB6367AD70F4690350B75E9A87CA091C4A676A65AA689505",
+  "conditions": "far:footdriftstutter2 fade:footrightdriftstutter3 rapid:burstfeintdrift2 switch:footrightdriftswitch0",
+  "selection": "Confirm paired >= 224/237, 441/441 unmodified, 143/143 historical, 6/6 portraits, >42/48 style controls and >788/839 synthetic on dev. Both perturbation bounds unchanged. Rank by dev only.",
+  "check": "Original vs R5. All stops, p50 and p95, adoption, actual uses, linked health deltas. Deduplicate all traces against prior inputs. Compare the very same new prompts against R3, R4 and base. Distinguish near and far switch, interrupted imitations and successful copies. Do not treat scripted wins as human matches."
+}

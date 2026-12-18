@@ -5,18 +5,20 @@ using UnityEngine;
 namespace DemonsWithin
 {
     [DisallowMultipleComponent]
-    public sealed class DuelCameraRig : MonoBehaviour
+    public sealed partial class DuelCameraRig : MonoBehaviour
     {
         [Serializable]
         public struct FovSettings
         {
-            public float Free, Sprint, Locked, Response, ModeBlend;
+            public float Free, Sprint, Locked, Response, ModeBlend, Impact;
         }
 
         private const string FovPrefs = "DemonsWithin.CameraFov.v2";
         private const string PreviousFovPrefs = "DemonsWithin.CameraFov.v1";
         private const float FovReduction = 4f;
         [SerializeField] private LayerMask obstructions = 1 << 0;
+        private readonly RaycastHit[] cameraHits = new RaycastHit[24];
+        private readonly System.Collections.Generic.Dictionary<Collider, bool> invisibleEdges = new();
         [SerializeField, Range(0.03f, 1f)] private float sensitivity = 0.15f;
         [SerializeField, Min(1f)] private float freeDistance = 4.4f;
         [SerializeField, Min(1f)] private float duelDistance = 4.0f;
@@ -36,9 +38,15 @@ namespace DemonsWithin
         private Vector3 duelLine;
         private Vector3 freeFocus;
         private Vector3 duelFocus;
+        private Vector3 focusVelocity, trackedGap, gapVelocity;
+        private float yawVelocity, armVelocity, framingRange, rangeVelocity;
         private float yaw;
         private float pitch;
         private float side = 1f;
+        private float armLength, airBlend, orbitOffset, closeAngle;
+        private float lastYawSign = 1f;
+        private Vector3 shotForward;
+        private float previousCenter, riseSpeed, liftClock;
         private bool locked, spectating;
         private FovSettings defaults;
 
@@ -56,7 +64,7 @@ namespace DemonsWithin
         public FovSettings Settings => new()
         {
             Free = freeVerticalFov, Sprint = runVerticalFov, Locked = duelVerticalFov,
-            Response = fovResponse, ModeBlend = blendTime
+            Response = fovResponse, ModeBlend = blendTime, Impact = impactStrength
         };
         public float OutputFov => brain != null && brain.OutputCamera != null ? brain.OutputCamera.fieldOfView : freeVerticalFov;
 
@@ -67,6 +75,7 @@ namespace DemonsWithin
             duelVerticalFov = InRange(settings.Locked, defaults.Locked, 25f, 85f);
             fovResponse = InRange(settings.Response, defaults.Response, .5f, 18f);
             blendTime = InRange(settings.ModeBlend, defaults.ModeBlend, 0f, 1.5f);
+            impactStrength = InRange(settings.Impact, defaults.Impact, 0f, 1f);
             UpdateBrainBlend();
         }
 
@@ -103,6 +112,7 @@ namespace DemonsWithin
             try
             {
                 FovSettings stored = JsonUtility.FromJson<FovSettings>(saved);
+                if (!saved.Contains("\"Impact\"")) stored.Impact = defaults.Impact;
                 if (!(stored.Free >= 25f && stored.Sprint >= 25f && stored.Locked >= 25f && stored.Response >= .5f))
                     return;
                 if (migrate)
@@ -120,9 +130,15 @@ namespace DemonsWithin
 
         public void ResetRig()
         {
+            ClearImpact();
+            focusVelocity = trackedGap = gapVelocity = Vector3.zero;
+            yawVelocity = armVelocity = framingRange = rangeVelocity = 0f;
             yaw = player.transform.eulerAngles.y;
             pitch = 17f;
-            LockRequested = locked = spectating;
+            LockRequested = locked = true;
+            side = lastYawSign = 1f;
+            armLength = airBlend = orbitOffset = closeAngle = liftClock = 0f;
+            shotForward = Vector3.zero;
             Vector3 first = player.transform.position;
             Vector3 second = opponent.transform.position;
             freeFocus = first + Vector3.up * 1.25f;
@@ -147,7 +163,7 @@ namespace DemonsWithin
 
         internal void RefreshLockView()
         {
-            bool value = spectating || (LockRequested && !SprintView);
+            bool value = spectating || LockRequested;
             if (value == locked)
                 return;
             if (value)
@@ -157,6 +173,8 @@ namespace DemonsWithin
                 duelLine = FlatDirection(second - first, MovementForward);
                 Vector3 right = Vector3.Cross(Vector3.up, duelLine);
                 side = Vector3.Dot(transform.position - first, right) < -0.1f ? -1f : 1f;
+                orbitOffset = 0f;
+                armLength = 0f;
                 duelFocus = (first + second) * 0.5f + Vector3.up * 1.10f;
             }
             else
@@ -171,7 +189,11 @@ namespace DemonsWithin
         public void Look(Vector2 mouseDelta)
         {
             if (locked)
+            {
+                if (!spectating)
+                    orbitOffset = Mathf.Clamp(orbitOffset + mouseDelta.x * sensitivity, -32f, 32f);
                 return;
+            }
             yaw += mouseDelta.x * sensitivity;
             pitch = Mathf.Clamp(pitch - mouseDelta.y * sensitivity, -5f, 50f);
         }
@@ -181,6 +203,7 @@ namespace DemonsWithin
             if (brain == null)
                 return;
             RefreshLockView();
+            AdvanceImpact(Time.deltaTime);
             UpdatePose(1f - Mathf.Exp(-9f * Time.deltaTime));
             UpdateFov(Time.deltaTime);
             brain.ManualUpdate();
@@ -201,25 +224,170 @@ namespace DemonsWithin
             Vector3 line = FlatDirection(separation, duelLine);
             if (spectating && Vector3.Dot(line, duelLine) < 0f)
                 line = -line;
-            duelLine = Vector3.Slerp(duelLine, line, blend);
-            Vector3 lateral = Vector3.Cross(Vector3.up, duelLine) * side;
-            Vector3 center = Vector3.Lerp(first, second, spectating ? .5f : .46f) + Vector3.up * 1.10f;
-            duelFocus = Vector3.Lerp(duelFocus, center, blend);
-            float distance = duelDistance + Mathf.Clamp(separation.magnitude - 2f, 0f, 8f) * 0.75f;
-            Vector3 desired = duelFocus + lateral * (distance * lockedLateralScale) -
-                duelLine * (distance * lockedDepthScale) + Vector3.up * 1.65f;
+            Vector3 desired;
+            float aspect = brain.OutputCamera != null ? brain.OutputCamera.aspect : 16f / 9f;
             if (spectating)
             {
-                float aspect = brain.OutputCamera != null ? brain.OutputCamera.aspect : 16f / 9f;
+                duelLine = Vector3.Slerp(duelLine, line, blend);
+                Vector3 lateral = Vector3.Cross(Vector3.up, duelLine) * side;
+                duelFocus = Vector3.Lerp(duelFocus, (first + second) * .5f + Vector3.up * 1.1f, blend);
                 float horizontalTangent = Mathf.Tan(duelVerticalFov * .5f * Mathf.Deg2Rad) * Mathf.Max(.35f, aspect);
                 float framing = Mathf.Max(4.3f, (separation.magnitude + 2f) * .5f / horizontalTangent);
                 desired = duelFocus + lateral * framing - duelLine * .7f + Vector3.up * (framing * .32f);
             }
+            else
+                desired = TrackDuel(first, second, aspect, Time.deltaTime, blend >= .9999f);
             Pose(duelCamera, duelFocus, desired);
 
             freeCamera.Priority = locked ? 10 : 20;
             duelCamera.Priority = locked ? 20 : 10;
         }
+
+        // Keep the camera on the same side of the room through a crossover. Either
+        // shoulder may cover the fight. Hysteresis avoids changing sides on a short lunge.
+        private Vector3 FrameAxis(Vector3 gap, float range, float angle, float dt, bool snap)
+        {
+            Vector3 line = gap.normalized;
+            if (snap || shotForward.sqrMagnitude < .01f)
+            {
+                if (range > .25f) duelLine = line;
+                return shotForward = Quaternion.AngleAxis(-side * angle + orbitOffset, Vector3.up) * duelLine;
+            }
+            if (victor != null && impactStrength > .35f && locked) return shotForward;
+            if (range > .45f)
+            {
+                // Follow the recent bearing through a tight orbit. No movement intent
+                // is sampled. Avoid extrapolating a crossover through zero distance.
+                float angularSpeed = Vector3.Dot(Vector3.Cross(Vector3.up,line),gapVelocity) /
+                    Mathf.Max(.68f,range) * Mathf.Rad2Deg;
+                float lead = Mathf.Clamp(angularSpeed * .124f,-12f,12f) *
+                    Mathf.SmoothStep(0f,1f,Mathf.InverseLerp(.45f,.77f,range));
+                duelLine = Quaternion.AngleAxis(lead, Vector3.up) * line;
+            }
+            Vector3 Axis(float shoulder) =>
+                Quaternion.AngleAxis(-shoulder * angle + orbitOffset, Vector3.up) * duelLine;
+            float turn = Vector3.SignedAngle(shotForward, Axis(side), Vector3.up);
+            if (range < 3.6f && Mathf.Abs(orbitOffset) < 6f && Mathf.Abs(turn) > 94f)
+            {
+                float other = Vector3.SignedAngle(shotForward, Axis(-side), Vector3.up);
+                if (Mathf.Abs(other) + 44f < Mathf.Abs(turn))
+                {
+                    side = -side;
+                    turn = other;
+                    yawVelocity = 0f;
+                }
+            }
+            if (Mathf.Abs(turn) > 170f) turn = lastYawSign * Mathf.Abs(turn);
+            else if (Mathf.Abs(turn) > 4f) lastYawSign = Mathf.Sign(turn);
+            float outside = Mathf.Sign(turn) * Mathf.Max(0f, Mathf.Abs(turn) - 3.1f);
+            float limit = Mathf.Lerp(98f, 68f, airBlend);
+            float change = Mathf.SmoothDamp(0f, outside, ref yawVelocity, .185f, limit, dt);
+            change = Mathf.Clamp(change, -limit * dt, limit * dt);
+            return shotForward = (Quaternion.AngleAxis(change, Vector3.up) * shotForward).normalized;
+        }
+
+        // Give a confirmed lift some headroom during hit stop. Estimate vertical speed
+        // from rendered positions, independent of foot sway and the attack clip.
+        private void TrackHeight(float y, float dt, bool snap, bool air)
+        {
+            if (snap || dt <= .00001f)
+            {
+                if (!snap) return;
+                previousCenter = y;
+                duelFocus.y = y;
+                riseSpeed = focusVelocity.y = 0f;
+                return;
+            }
+            float speed = Mathf.Clamp((y - previousCenter) / dt, -13f, 16f);
+            previousCenter = y;
+            riseSpeed = Mathf.Lerp(riseSpeed, speed, 1f - Mathf.Exp(-32f * dt));
+            liftClock = Mathf.Max(0f, liftClock - dt);
+            bool follow = air || airBlend > .23f || liftClock > 0;
+            float rise = .35f * Mathf.SmoothStep(0, 1, Mathf.InverseLerp(.08f, .37f, liftClock));
+            float lead = Mathf.Clamp(riseSpeed * .052f, -.44f, .68f);
+            if (!follow && Mathf.Abs(duelFocus.y - y) < .14f)
+            {
+                focusVelocity.y = 0f;
+                return;
+            }
+            float target = y + (follow ? rise + lead : 0f);
+            duelFocus.y = Mathf.SmoothDamp(duelFocus.y, target, ref focusVelocity.y,
+                follow ? riseSpeed > 0f ? .078f : .102f : .2f, 24f, dt);
+            if (air) duelFocus.y = Mathf.Clamp(duelFocus.y, y - .46f, y + .54f);
+        }
+
+        private Vector3 TrackDuel(Vector3 a, Vector3 b, float aspect, float dt, bool snap)
+        {
+            // Filter the fight axis separately from the midpoint. Root motion at contact
+            // must not act as a camera impulse or a momentary change of lens distance.
+            Vector3 rawGap = Vector3.ProjectOnPlane(b - a, Vector3.up);
+            snap |= armLength <= 0f;
+            if (snap)
+            {
+                trackedGap = rawGap;
+                framingRange = rawGap.magnitude;
+                gapVelocity = focusVelocity = Vector3.zero;
+                armVelocity = rangeVelocity = yawVelocity = 0f;
+            }
+            Vector3 gap = trackedGap = Vector3.SmoothDamp(trackedGap, rawGap, ref gapVelocity, .135f, 12f, dt);
+            float range = gap.magnitude;
+            bool air = player.IsAirborne || opponent.IsAirborne;
+            airBlend = Mathf.Lerp(airBlend, air ? 1f : 0f, snap ? 1f : 1f - Mathf.Exp(-(air ? 7f : 4f) * dt));
+            orbitOffset *= Mathf.Exp(-2.4f * dt);
+            framingRange = Mathf.SmoothDamp(framingRange, range, ref rangeVelocity, .31f, 9f, dt);
+            float spread = Mathf.InverseLerp(1.2f, 7f, framingRange);
+            float shoulder = Mathf.Atan2(lockedLateralScale, lockedDepthScale) * Mathf.Rad2Deg;
+            // Begin making room while the fighters are closing. Waiting for the
+            // dolly spring would leave one silhouette behind the other at contact.
+            float closing = Mathf.Clamp(-Vector3.Dot(gapVelocity,gap.normalized),0f,6.5f);
+            float entrance = Mathf.Min(framingRange,range-closing*.21f);
+            float near = 1f - Mathf.SmoothStep(0f,1f,Mathf.InverseLerp(1.65f,4.55f,entrance));
+            closeAngle = snap ? near : Mathf.MoveTowards(closeAngle,near,dt*(near > closeAngle ? 2.5f : 1.35f));
+            float azimuth = Mathf.Lerp(Mathf.Lerp(shoulder+12f,shoulder-7f,spread),78f,closeAngle);
+            Vector3 forward = FrameAxis(gap, range, azimuth, dt, snap);
+            Vector3 right = Vector3.Cross(Vector3.up, forward);
+            forward = Quaternion.AngleAxis(Mathf.Lerp(15f, 7f, airBlend), right) * forward;
+            Vector3 up = Vector3.Cross(forward, right);
+            Vector3 focus = (a + b) * .5f + Vector3.up * 1.02f;
+            TrackHeight(focus.y, dt, snap, air);
+            float drift = air ? .17f : .235f;
+            duelFocus.x = snap ? focus.x : Mathf.SmoothDamp(duelFocus.x, focus.x, ref focusVelocity.x, drift, 14f, dt);
+            duelFocus.z = snap ? focus.z : Mathf.SmoothDamp(duelFocus.z, focus.z, ref focusVelocity.z, drift, 14f, dt);
+
+            // Fit feet and head separately in camera space, including near-side perspective.
+            float halfY = Mathf.Tan(duelVerticalFov * .5f * Mathf.Deg2Rad) * .81f;
+            float halfX = halfY * Mathf.Max(.35f, aspect);
+            float Fit(Vector3 feet)
+            {
+                Vector3 center = feet + Vector3.up * .96f - duelFocus;
+                float x = (Mathf.Abs(Vector3.Dot(center, right)) + .58f) / halfX;
+                float yFit = (Mathf.Abs(Vector3.Dot(center, up)) + 1.12f) / halfY;
+                return Mathf.Max(x, yFit) - Vector3.Dot(center, forward) + .32f;
+            }
+            float fit = Mathf.Max(Fit(a), Fit(b));
+            float wanted = Mathf.Max(fit, duelDistance + .7f - .32f * closeAngle + .48f * Mathf.Max(0, framingRange - 1.65f) +
+                .35f * airBlend + (SprintView ? .55f : 0f));
+            // Keep the lens still inside a small margin. Unequal push/pull damping
+            // would otherwise ratchet outward on alternating foot contacts.
+            if (!snap && armLength > 0f)
+            {
+                float excess = wanted - armLength;
+                wanted = armLength + Mathf.Sign(excess) * Mathf.Max(0f, Mathf.Abs(excess) - .13f);
+            }
+            armLength = armLength <= 0f || snap ? wanted : Mathf.SmoothDamp(armLength, wanted,
+                ref armVelocity, wanted > armLength ? .19f : .46f, 10f, dt);
+            // Spend part of the framing margin on short lunges before moving the camera.
+            armLength = Mathf.Max(armLength, fit - .68f);
+            return duelFocus - forward * armLength;
+        }
+
+#if UNITY_EDITOR
+        internal Pose SampleFlow(float aspect, float delta, bool snap)
+        {
+            Vector3 view = TrackDuel(player.transform.position, opponent.transform.position, aspect, delta, snap);
+            return new Pose(view, Quaternion.LookRotation(duelFocus - view, Vector3.up));
+        }
+#endif
 
         private void UpdateFov(float delta)
         {
@@ -240,10 +408,27 @@ namespace DemonsWithin
 
         private void Pose(CinemachineCamera camera, Vector3 pivot, Vector3 desired)
         {
+            ComposeImpact(camera == duelCamera, ref pivot, ref desired);
             Vector3 arm = desired - pivot;
-            if (Physics.SphereCast(pivot, 0.18f, arm.normalized, out RaycastHit hit, arm.magnitude,
-                    obstructions, QueryTriggerInteraction.Ignore))
-                desired = pivot + arm.normalized * Mathf.Max(0.35f, hit.distance - 0.12f);
+            float distance = arm.magnitude;
+            Vector3 direction = arm.normalized;
+            int count = Physics.SphereCastNonAlloc(pivot, .18f, direction, cameraHits, distance,
+                obstructions, QueryTriggerInteraction.Ignore);
+            for (int i = 0; i < count; i++)
+            {
+                // The arena's invisible ring constrains fighters only. Still check for
+                // solid scenery behind it. NonAlloc hits are in no particular order.
+                RaycastHit hit = cameraHits[i];
+                Collider obstacle = hit.collider;
+                if (!invisibleEdges.TryGetValue(obstacle, out bool edge))
+                {
+                    edge = obstacle is BoxCollider && obstacle.name.StartsWith("Boundary ", StringComparison.Ordinal)
+                        && !obstacle.TryGetComponent<Renderer>(out _);
+                    invisibleEdges.Add(obstacle, edge);
+                }
+                if (!edge) distance = Mathf.Min(distance, Mathf.Max(.35f, hit.distance - .12f));
+            }
+            desired = pivot + direction * distance;
             camera.transform.SetPositionAndRotation(desired, Quaternion.LookRotation(pivot - desired, Vector3.up));
         }
 

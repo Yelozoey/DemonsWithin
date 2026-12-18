@@ -48,7 +48,7 @@ internal static class PortableOllamaLauncher
         string gamePath = Path.Combine(root, "Game", "DemonsWithin.exe");
         string ollamaPath = Path.Combine(root, "Ollama", "ollama.exe");
         string models = Path.Combine(root, "Ollama", "models");
-        if (!File.Exists(gamePath) || !File.Exists(ollamaPath) || !Directory.Exists(models))
+        if (!File.Exists(gamePath))
             throw new IOException("请先解压整个内测包，再运行启动心魔.exe。");
 
         string logFolder = Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData),
@@ -87,6 +87,8 @@ internal static class PortableOllamaLauncher
 
                 try
                 {
+                    if (!File.Exists(ollamaPath) || !Directory.Exists(models))
+                        throw new Win32Exception(2, "Bundled model unavailable. Starting with local behavior.");
                     job = new OwnedProcessJob();
                     server = Process.Start(serverInfo);
                     job.Attach(server);
@@ -112,6 +114,11 @@ internal static class PortableOllamaLauncher
                     UseShellExecute = false
                 };
                 gameInfo.EnvironmentVariables["DEMONS_BUNDLED_OLLAMA_PORT"] = port.ToString(CultureInfo.InvariantCulture);
+                gameInfo.EnvironmentVariables["DEMONS_BUNDLED_CPU"] = cpuOnly ? "1" : "0";
+                // Keep a demo session isolated from earlier developer playtest settings.
+                // Only an explicitly configured test launcher may opt into reporting.
+                if (string.IsNullOrEmpty(Environment.GetEnvironmentVariable("DEMONS_TELEMETRY_CONFIG")))
+                    gameInfo.EnvironmentVariables["DEMONS_TELEMETRY_CONFIG"] = Path.Combine(root, "demons-demo-telemetry.json");
                 using (var game = Process.Start(gameInfo))
                 {
                     WriteLine(log, "Game PID " + game.Id);

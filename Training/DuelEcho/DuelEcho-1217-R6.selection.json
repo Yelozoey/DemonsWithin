@@ -1,0 +1,13 @@
+{
+  "local": "2026-12-17 10:24:44 +08:00",
+  "sha256": "5F94972B41C998588CBB923CE768DD4D8788ACC049898598567C8287475B8E9B",
+  "worker": "4D5B22302461FCEE618512D67EB5EDCD16ADC07875A0DDD90898D8990714E0C5",
+  "engine": "7614773F13651CA944F729638AE6772C4D8B8F1169EC3974CC4E3FFBCF6AD118",
+  "initial": "FCA6F8263416E3977F5C590AC0288FEA8ED6BA1F2E3D734C70347331051ED162",
+  "dataset": "54C44FA91D83CBC6D0E9263CAD4387B9B83FB7418977A462E24D134A764362A3",
+  "batch": "bt05",
+  "scripts": "slow:footrightslowstutter2 triple:footdriftthree3 swap:burstfeintvary0 heavy:burstdrift3",
+  "order": "R5 / base / R6",
+  "readout": "新脚本同程序实战。先固定候选，再读取结果。三版同输入自由回答与六项反例组分别报告，实战完整率、实际执行、画像、承伤和推理延迟独立比较。",
+  "qualification": "只用训练和开发集选权重。若后续根据此批结果调整，另留新对局验证。"
+}

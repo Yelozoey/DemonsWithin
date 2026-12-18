@@ -57,7 +57,11 @@ Shader "Hidden/DemonsWithin/Blink Effects"
                     float edge = saturate(0.69 * grain + 0.31 * band) - _Dissolve;
                     clip(edge);
                     half fringe = 1.0h - smoothstep(0.0h, 0.12h, edge);
-                    color = lerp(color, _LightTone.rgb * 1.15h, fringe * 0.5h);
+                    half facing = saturate(dot(SafeNormalize(i.normal), GetWorldSpaceNormalizeViewDir(i.world)));
+                    half rim = (1 - facing) * (1 - facing);
+                    float sweep = i.world.y * 1.15 + .23 * sin(i.world.z * 7.5) - _Dissolve * 2.7;
+                    half strands = 1 - smoothstep(.012, .092, abs(frac(sweep * 4) - .5));
+                    color += half3(.29, 1.07, 1.54) * (rim * .74h + fringe * .91h + strands * .33h);
                 }
                 return half4(color, _Opacity);
             }

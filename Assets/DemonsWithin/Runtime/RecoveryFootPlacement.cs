@@ -6,6 +6,64 @@ namespace DemonsWithin
     {
         private const float StepSeconds = .16f;
         private readonly Leg left, right;
+        private Contact leftContact, rightContact;
+
+        private struct Contact
+        {
+            private Vector3 previous, anchor, offset;
+            private bool valid, planted;
+
+            internal void Release(Leg leg, float delta)
+            {
+                if (!valid) return;
+                planted = false;
+                previous = leg.Foot.position;
+                offset = Vector3.MoveTowards(offset, Vector3.zero, .9f * delta);
+                if (offset.sqrMagnitude < .0000001f) this = default;
+                else leg.Place(offset);
+            }
+
+            public void Update(Leg leg, float lowest, float delta, float pace)
+            {
+                Vector3 point = leg.Foot.position;
+                float lift = point.y - lowest;
+                float travel = Vector3.ProjectOnPlane(point - previous, Vector3.up).magnitude;
+                float speed = travel / delta;
+                previous = point;
+                if (!valid) { valid = true; return; }
+                if (travel > .45f) { this = default; return; }
+                // Lock only the loaded ankle. Release before toe-off and never pull
+                // a swinging leg back to its former support point.
+                if (planted && (lift > .042f || speed > Mathf.Max(1.9f, pace * .82f)))
+                    planted = false;
+                if (!planted && lift < .018f && speed < Mathf.Max(1.25f, pace * .53f))
+                {
+                    planted = true;
+                    anchor = point + offset;
+                }
+                offset = planted ? Vector3.ClampMagnitude(Vector3.ProjectOnPlane(anchor - point, Vector3.up), .115f)
+                    : Vector3.MoveTowards(offset, Vector3.zero, 1.45f * delta);
+                leg.Place(offset);
+            }
+        }
+
+        public void Plant(bool walking, bool leavingStride, float delta, float pace)
+        {
+            if (leavingStride && left.IsValid && right.IsValid)
+            {
+                leftContact.Release(left, delta);
+                rightContact.Release(right, delta);
+                return;
+            }
+            if (!walking || delta <= 0 || !left.IsValid || !right.IsValid)
+            {
+                leftContact = rightContact = default;
+                return;
+            }
+            float lowest = Mathf.Min(left.Foot.position.y, right.Foot.position.y);
+            leftContact.Update(left, lowest, delta, pace);
+            rightContact.Update(right, lowest, delta, pace);
+        }
         private Vector3 blockedOffset;
         private float stepStart = -1f;
         private bool leftFirst;

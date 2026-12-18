@@ -19,6 +19,7 @@ namespace DemonsWithin
         public double timeSeconds;
         public string kind, tactic, reason, range, opener, clip, before, after, basis, goal, transport, timeoutPhase, contextJson;
         public string launchState, namedAirState, slideState;
+        public string modelContext;
         public int[] evidence;
         public string[] offers, branches;
     }
@@ -28,7 +29,9 @@ namespace DemonsWithin
         public const float WindowSeconds = 3f;
         private const float RouteSeconds = 6f;
         private const int EvidenceLimit = 12;
-        private const int AuditLimit = 256;
+        // A long, close match can exceed 250 decisions and lifecycle events in 80 s.
+        // Preserve a bounded local record including the evidence for each late reply.
+        private const int AuditLimit = 2048;
         private const float PressureSeconds = 4.2f;
         private const float HabitMemorySeconds = 7.5f;
         private const double RecheckSeconds = 12;
@@ -72,6 +75,8 @@ namespace DemonsWithin
         [Serializable]
         private sealed class Window
         {
+            public DuelMirror.Summary mirror;
+            public DuelPersonality.Profile personality;
             public int number, fromStep, toStep, attackStarts, dodges, recoveryOpenings, incomingWinds;
             public float fromSeconds, toSeconds, startMetres, endMetres, minMetres, maxMetres;
             public float retreatSeconds, peakRetreatSpeed, strafeSeconds, stationarySeconds;
@@ -83,6 +88,13 @@ namespace DemonsWithin
             public Offer[] goals;
             public DuelResponsePrediction responsePrediction;
             public string preferredGoal;
+            public StyleSnapshot style;
+            public ReplySnapshot afterMiss;
+            public bool focusedStyle;
+            [NonSerialized] public DuelImitation.Lesson lesson;
+            [NonSerialized] public DuelGroundPair groundPair;
+            [NonSerialized] public DuelSequenceMemory.Sample sequence;
+            [NonSerialized] public string form;
         }
 
         [Serializable]
@@ -95,10 +107,18 @@ namespace DemonsWithin
         private sealed class Strategy
         {
             public int Id, Window;
+            public int ReplyRevision, BeatRevision, AirExample;
             public string Goal, PauseReason;
             public string[] Names;
             public DuelTacticMove[] Branches;
             public Sample Pattern;
+            public DuelImitation.Lesson Lesson;
+            public DuelGroundPair GroundPair;
+            public DuelSequenceMemory.Sample Sequence;
+            public bool LiveMove, SequenceReserved;
+            public Strategy BeforeCover;
+            public int Origin;
+            public float BaitUntil;
             public bool ReplayPending;
             public float Expires;
             public double Requested;
@@ -125,6 +145,7 @@ namespace DemonsWithin
                 ["launch_recovery"] = DuelTacticMove.AirChain,
                 ["quick_safe"] = DuelTacticMove.FastStrike,
                 ["ground_safe"] = DuelTacticMove.GroundChain,
+                [ReplyBranch] = DuelTacticMove.GroundChain,
                 ["delay_guard"] = DuelTacticMove.DelayedStrike,
                 ["delay_timing"] = DuelTacticMove.DelayedStrike,
                 ["thrust_near"] = DuelTacticMove.Thrust,
@@ -132,7 +153,16 @@ namespace DemonsWithin
                 ["slide_intercept"] = DuelTacticMove.Slide,
                 ["blink_intercept"] = DuelTacticMove.BlinkStrike,
                 ["avoid_close"] = DuelTacticMove.Avoid,
-                ["circle_safe"] = DuelTacticMove.Circle
+                ["circle_safe"] = DuelTacticMove.Circle,
+                ["mirror_opener"] = DuelTacticMove.None, // Resolved against the actual loadout.
+                [GuardEcho] = DuelTacticMove.None, // After a predicted guard and a confirmed block.
+                [PairEcho] = DuelTacticMove.None, // Resolve the observed opener and replay the measured second beat.
+                [SequenceEcho] = DuelTacticMove.None,
+                [CoverString] = DuelTacticMove.None,
+                [LeaveString] = DuelTacticMove.None,
+                ["punish_recovery"] = DuelTacticMove.FastStrike,
+                ["bait_step"] = DuelTacticMove.Retreat,
+                [BeatStep] = DuelTacticMove.Avoid
             };
             for (int i = 0; i < StyleNames.Length; i++)
             {
@@ -182,6 +212,8 @@ namespace DemonsWithin
         private double warmupStarted;
         private LlmTacticsRequest request;
         private Window accumulating, sealedWindow, requestedWindow;
+        internal DuelMirror Mirror;
+        private bool exchanging;
         private int requestId, sentWindow, observedStep, observedPlayerVersion, lastOpeningVersion, lastThreatVersion;
         private float fightTime, retreatSpeed, separationSpeed, lastDistance, retreatAt, stationarySeconds;
         private Strategy plan, queuedPlan, routePlan;
@@ -200,14 +232,21 @@ namespace DemonsWithin
         internal string ThinkingText => request?.ThinkingText ?? lastThinkingText;
         internal string ThinkingOutcome => request != null ? "生成中" : lastThinkingOutcome;
         internal int AuditRevision { get; private set; }
+        internal int DroppedEvents { get; private set; }
         internal int SelectedCount { get; private set; }
+        internal int AppliedCount { get; private set; }
         internal int SharedWaitCount { get; private set; }
         internal int SharedExpiredCount { get; private set; }
         internal bool IsWarmingUp => warmup != null;
-        internal bool IsRequestPending => request != null;
+        internal bool IsRequestPending => request != null || moveReport?.Pending == true;
         internal bool WaitingForSharedModel => sharedWaitingWindow != 0;
         internal string PendingCommentaryLine { get; private set; }
         internal bool HasSettingsError => settingsError != null;
+        internal string DisplayModel => settings?.model?.StartsWith("qwen", System.StringComparison.OrdinalIgnoreCase) == true
+            ? "Qwen" : "LLM";
+        internal string LastServiceIssue { get; private set; }
+        internal bool WarmingUp => active && (warmup != null && !warmup.isDone ||
+            PerMove && DuelNativeInference.Warming);
         internal int ActivePlanId => plan?.Id ?? 0;
         internal string StrategyGoal => plan?.Goal;
         internal string[] StrategyBranches => plan?.Names;
@@ -216,8 +255,8 @@ namespace DemonsWithin
         internal string PauseReason => plan?.PauseReason;
         internal string LastInterruption { get; private set; }
         internal float StrategyRemaining => plan == null ? 0f : Mathf.Max(0f, plan.Expires - fightTime);
-        internal float ObservationRemaining => Mathf.Max(0f, WindowBoundary((sealedWindow?.number ?? 0) + 1) - fightTime);
-        internal bool InitialObservation => fightTime < WindowBoundary(1) - .0001f;
+        internal float ObservationRemaining => Mathf.Max(0f, NextSeal - fightTime);
+        internal bool InitialObservation => sealedWindow == null;
         internal DuelTacticMove[] ActiveBranches =>
             plan != null && plan.PauseReason == null && StrategyRemaining > 0f ? plan.Branches : Array.Empty<DuelTacticMove>();
         internal string PendingRoute
@@ -273,16 +312,18 @@ namespace DemonsWithin
             Log("shared_model_wait", step, window: sharedWaitingWindow);
         }
 
-        private float WindowBoundary(int number) => number == 0 ? 0f : number * WindowSeconds + observationOffset;
+        private float NextSeal => previousSeal + WindowSeconds + (sealedWindow == null ? observationOffset : 0f);
 
         public void SetActive(bool value, int step)
         {
             if (value == active)
                 return;
             active = value;
+            LastServiceIssue = null;
             if (!value)
             {
                 Stop("Mode changed", step);
+                ResetBait();
                 Status = "Off";
                 return;
             }
@@ -303,8 +344,10 @@ namespace DemonsWithin
         public void Reset(int step)
         {
             Stop("Rematch", step);
+            LastServiceIssue = null;
             samples.Clear();
             audit.Clear();
+            DroppedEvents = 0;
             AuditRevision++;
             requestId = 0;
             recheck = default;
@@ -320,10 +363,11 @@ namespace DemonsWithin
         public void Stop(string reason, int step)
         {
             warmup = null;
-            queuedPlan = null;
+            DiscardQueued(step, reason);
             CloseRoute(step, reason);
             CancelPendingRequest(reason, step);
             EndPlan(step, reason);
+            StopMoves(reason);
             if (active)
                 Status = reason;
         }
@@ -343,14 +387,20 @@ namespace DemonsWithin
 
         private void ClearWindowClock()
         {
+            ResetBait();
+            lastPreference = null;
+            changedPreference = false;
+            previousSeal = 0;
             pressureStarts.Clear();
             Array.Clear(nextCommentaryLine, 0, nextCommentaryLine.Length);
             lastCommentaryLine = PendingCommentaryLine = null;
             lastThinkingText = null;
             lastThinkingOutcome = null;
             accumulating = sealedWindow = requestedWindow = null;
+            exchanging = false;
+            Mirror = null;
             observedStep = sentWindow = 0;
-            SelectedCount = 0;
+            SelectedCount = AppliedCount = 0;
             SharedWaitCount = SharedExpiredCount = sharedWaitingWindow = requestQueueMs = 0;
             spectatorRequests?.Clear();
             observedPlayerVersion = lastOpeningVersion = lastThreatVersion = -1;
@@ -366,6 +416,7 @@ namespace DemonsWithin
             if (usedPlan != 0)
             {
                 Log("outcome", exchange.EndStep, usedPlan, tactic: exchange.Choice.PlanTactic,
+                    evidence: new[] { exchange.StartStep }, pattern: new Sample { clip = exchange.Clip },
                     reason: exchange.Result == StrikeResult.None ? exchange.Status.ToString() : exchange.Result.ToString());
                 if (plan?.Id == usedPlan && exchange.Result is StrikeResult.Parried or StrikeResult.Mikiri)
                     Interrupt("Probe countered", exchange.EndStep);
@@ -457,6 +508,29 @@ namespace DemonsWithin
                 return;
 
             fightTime += delta;
+            bool opening = Mirror != null && Mirror.Engaged && !exchanging;
+            if (Mirror != null)
+            {
+                if (exchanging && !Mirror.Engaged)
+                {
+                    const string reason = "Player disengaged";
+                    DiscardQueued(step, reason);
+                    CloseRoute(step, reason);
+                    CancelPendingRequest(reason, step);
+                    EndPlan(step, reason);
+                    sentWindow = sealedWindow?.number ?? 0;
+                    Log("mirror_pause", step);
+                }
+                exchanging = Mirror.Engaged;
+                if (opening)
+                {
+                    // Don't mistake peaceful observation time for a combat opening.
+                    accumulating = null;
+                    previousSeal = fightTime - delta;
+                    stationarySeconds = 0f;
+                    pressureStarts.Clear();
+                }
+            }
             // Hitstun grants no opportunity to decide. Count only time the player can act.
             if (!ForcedGroundRecovery(player))
                 stationarySeconds = StandingInPlace(player) ? stationarySeconds + delta : 0f;
@@ -475,7 +549,7 @@ namespace DemonsWithin
             accumulating ??= new Window
             {
                 number = (sealedWindow?.number ?? 0) + 1, fromStep = observedStep,
-                fromSeconds = WindowBoundary(sealedWindow?.number ?? 0),
+                fromSeconds = previousSeal,
                 startMetres = current.Distance, maxMetres = current.Distance, minMetres = current.Distance
             };
             accumulating.stationarySeconds = Mathf.Max(accumulating.stationarySeconds, stationarySeconds);
@@ -521,15 +595,47 @@ namespace DemonsWithin
             accumulating.minMetres = Mathf.Min(accumulating.minMetres, current.Distance);
             accumulating.maxMetres = Mathf.Max(accumulating.maxMetres, current.Distance);
             accumulating.endMetres = current.Distance;
-            if (fightTime + .0001f >= WindowBoundary(accumulating.number))
+            if (PerMove && moveReport != null && Mirror != null)
+            {
+                if (moveReport.History.Pending.Count == 0) return;
+                var look = new DuelMoveHistory.Look(moveReport.History);
+                accumulating.fromStep = look.First;
+                accumulating.fromSeconds = Mathf.Max(0, fightTime - look.Steps * delta);
+                accumulating.attackStarts = look.Starts;
+                accumulating.dodges = look.Dodges;
+                accumulating.strafeSeconds = look.Sidesteps * delta;
+                accumulating.retreatSeconds = look.Back * delta;
+                previousSeal = fightTime;
                 SealWindow(step, delta, player, demon, responseModel);
+                sentWindow = sealedWindow.number;
+                var learned = Mirror.Sequences.Learned;
+                if (learned != null && learned.Opener == sealedWindow.lesson.Asset &&
+                    Mirror.Sequences.Current(learned, step, Mirror.Air))
+                    sealedWindow.sequence = learned;
+                SendMoves(sealedWindow, look);
+                return;
+            }
+            bool replyEvent = ReplyEvent();
+            bool early = (CheckStyleEvent() || replyEvent || opening) && fightTime + .0001f < NextSeal;
+            if (early || fightTime + .0001f >= NextSeal)
+            {
+                if (early && opening) Log("mirror_open", step, window: accumulating.number);
+                else if (early && replyEvent) Log("reply_replan", step, window: accumulating.number, reason: "rush");
+                else if (early) Log("style_replan", step, window: accumulating.number,
+                    reason: style.Candidate.FromRound > 0 ? "memory" : "new_preference");
+                previousSeal = early ? fightTime : NextSeal;
+                changedPreference = false;
+                SealWindow(step, delta, player, demon, responseModel);
+            }
         }
 
         private void SealWindow(int step, float delta, DuelFighter player, DuelFighter demon, DuelResponseModel responseModel)
         {
             var window = accumulating;
             window.toStep = step;
-            window.toSeconds = WindowBoundary(window.number);
+            window.toSeconds = previousSeal;
+            CaptureStyle(window, player);
+            CaptureReplies(window, player, demon);
             window.playerPhase = player.Phase.ToString();
             window.demonPhase = demon.Phase.ToString();
             window.branchRemaining = windows.BranchRemaining;
@@ -540,6 +646,7 @@ namespace DemonsWithin
             window.responsePrediction = responseModel.PredictLatest(OpponentModel.Band(window.endMetres), step, delta);
             window.goals = BuildGoals(window);
             PreferPredictedGoal(window);
+            OfferReply(window);
             window.samples = Array.FindAll(samples.ToArray(), sample => sample.endStep > window.fromStep ||
                 Array.Exists(window.goals, offer => Array.IndexOf(offer.evidence, sample.id) >= 0));
             if (sharedWaitingWindow != 0)
@@ -550,6 +657,13 @@ namespace DemonsWithin
                 sharedWaitingWindow = 0;
             }
             sealedWindow = window;
+            if (Mirror != null)
+            {
+                window.mirror = Mirror.Snapshot();
+                window.personality = Mirror.Personality?.Snapshot();
+                FocusOnStyle(window);
+                if (!Mirror.Engaged) sentWindow = window.number;
+            }
             accumulating = null;
             Log("observed", step, window: window.number);
         }
@@ -626,9 +740,19 @@ namespace DemonsWithin
             offers.RemoveAll(offer => !GoalInRange(offer.goal, window.endMetres));
             if (offers.Count == 0)
                 AddGoal("probe", default, "quick_safe", "ground_safe", "circle_safe", "launch_recovery", "chase_far");
-            return policy.Order(offers, offer => offer.goal, new DuelTacticsPolicy.Observation(
+            var orderedGoals = policy.Order(offers, offer => offer.goal, new DuelTacticsPolicy.Observation(
                 window.endMetres, window.retreatSeconds, window.peakRetreatSpeed, window.strafeSeconds,
                 window.stationarySeconds, window.attackStarts, window.dodges, window.incomingWinds));
+            if (window.lesson.Asset == null) return orderedGoals;
+            var withStyle = new Offer[orderedGoals.Length + 1];
+            withStyle[0] = new Offer { goal = "read_style", evidence = Array.Empty<int>(),
+                branches = window.style.beatRevision > 0 ? new[] { BeatStep, "mirror_opener", "punish_recovery" } :
+                    window.style.baitRestMs > 0 ? new[] { "punish_recovery", "mirror_opener" } :
+                    window.attackStarts >= 2 || window.playerPhase == nameof(FighterPhase.Recovery)
+                    ? new[] { "punish_recovery", "bait_step", "mirror_opener" }
+                    : new[] { "mirror_opener", "punish_recovery", "bait_step" } };
+            Array.Copy(orderedGoals, 0, withStyle, 1, orderedGoals.Length);
+            return withStyle;
 
             void AddGoal(string goal, (Sample pattern, int[] evidence) read, params string[] branches)
             {
@@ -698,6 +822,7 @@ namespace DemonsWithin
             if (warmup != null && warmup.isDone)
             {
                 bool loaded = warmup.result == UnityWebRequest.Result.Success;
+                LastServiceIssue = loaded ? null : "预热失败";
                 Log(loaded ? "warmup_ready" : "warmup_failed", step, reason: loaded ? null : warmup.error,
                     latency: (int)((now - warmupStarted) * 1000));
                 if (request == null && plan == null)
@@ -705,11 +830,17 @@ namespace DemonsWithin
                 LlmTacticsRequest.FinishOllamaWarmup(warmup);
                 warmup = null;
             }
+            if (PerMove)
+            {
+                ReceiveMoves(step, player, demon);
+                return;
+            }
             if (request != null)
             {
                 if (!request.Poll(now, out string content, out string error, out int latency, out int dispatch))
                     return;
                 int selectedBefore = SelectedCount;
+                LastServiceIssue = error == null ? null : error == "Timeout" ? "响应超时" : "连接失败";
                 if (error == null)
                     Accept(content, step, latency, dispatch, player, request.Started);
                 else
@@ -738,20 +869,30 @@ namespace DemonsWithin
             requestQueueMs = sharedWaitingWindow == sentWindow ? Mathf.Max(0, (int)((now - sharedWaitStarted) * 1000)) : 0;
             sharedWaitingWindow = 0;
             requestId++;
-            string schema = settings.jsonMode ? BuildSchema(requestedWindow.goals) : null;
+            string schema = requestedWindow.focusedStyle ? PairSchema(requestedWindow.goals[0]) :
+                settings.jsonMode ? BuildSchema(requestedWindow.goals) : null;
             string hint = DuelHotUpdate.Tactics.PlanningHint;
             string prompt = spectatorThinking ? ThinkingPrompt : SystemPrompt;
+            if (requestedWindow.style != null) prompt += StylePrompt;
+            if (requestedWindow.afterMiss != null) prompt += ReplyPrompt;
+            if (requestedWindow.mirror != null)
+                prompt += " Mirror the player's pace (gapMs between openers, 0 unknown) and chainLimit. Prefer observed playerStyle.";
+            if (requestedWindow.personality != null)
+                prompt += " Use personality to match style, pace and footwork. In adjust phase avoid the player's failed immediate returns. Choose only offered options.";
+            if (requestedWindow.focusedStyle) prompt = requestedWindow.groundPair.Learned ? PairEchoPrompt : StyleChoicePrompt;
             if (!string.IsNullOrWhiteSpace(hint))
                 prompt += " Preference: " + hint;
             if (spectatorThinking && !settings.UsesWebGateway)
                 prompt += "\n" + ThinkingLanguage;
-            request = LlmTacticsRequest.Start(settings, prompt, CompactContext(requestedWindow),
+            string payload = requestedWindow.focusedStyle ? PairContext(requestedWindow) : CompactContext(requestedWindow);
+            request = LlmTacticsRequest.Start(settings, prompt, payload,
                 now, out string startError, schema, maxTokens: spectatorThinking ? 384 : 96);
             if (request == null)
             {
                 if (spectatorThinking)
                     lastThinkingOutcome = "请求未启动";
                 RecordSpectatorRequest(startError, 0, 0);
+                LastServiceIssue = "请求失败";
                 Reject(step, startError, 0, 0);
                 CloseRequest();
                 return;
@@ -762,9 +903,9 @@ namespace DemonsWithin
             var choices = new HashSet<string>();
             foreach (Offer offer in requestedWindow.goals)
                 foreach (string branch in offer.branches)
-                    choices.Add(BranchStyle(branch, false) >= 0 || BranchStyle(branch, true) >= 0
+                    choices.Add(offer.goal is "read_style" or ReplyGoal || BranchStyle(branch, false) >= 0 || BranchStyle(branch, true) >= 0
                         ? branch : TacticName(BranchMoves[branch]));
-            Log("request", step, requestId, requestedWindow.number, offers: new List<string>(choices).ToArray());
+            Log("request", step, requestId, requestedWindow.number, offers: new List<string>(choices).ToArray(), context: payload);
         }
 
         private static string CompactContext(Window window)
@@ -788,6 +929,12 @@ namespace DemonsWithin
                 .Append("\",\"demonPhase\":\"").Append(window.demonPhase).Append('"');
             Number("branchRemaining", window.branchRemaining);
             Number("attackIn", window.attackIn);
+            if (window.personality != null)
+                json.Append(",\"personality\":").Append(JsonUtility.ToJson(window.personality));
+            if (window.mirror != null)
+                json.Append(",\"mirror\":{\"openers\":").Append(window.mirror.playerOpeners)
+                    .Append(",\"gapMs\":").Append(window.mirror.gapMs)
+                    .Append(",\"chainLimit\":").Append(window.mirror.chainLimit).Append('}');
             if (window.samples.Length > 0)
                 Array("samples", window.samples);
             json.Append(",\"goals\":[");
@@ -821,6 +968,10 @@ namespace DemonsWithin
             }
             json.Append(']');
             AppendAvailability(window, json);
+            if (window.afterMiss != null)
+                json.Append(",\"afterMiss\":").Append(JsonUtility.ToJson(window.afterMiss));
+            if (window.style != null)
+                json.Append(",\"playerStyle\":").Append(JsonUtility.ToJson(window.style));
             if (!string.IsNullOrEmpty(window.responsePrediction.state))
                 json.Append(",\"responsePrediction\":").Append(JsonUtility.ToJson(window.responsePrediction));
             if (!string.IsNullOrEmpty(window.preferredGoal))
@@ -930,7 +1081,7 @@ namespace DemonsWithin
             Proposal proposal;
             try
             {
-                proposal = JsonUtility.FromJson<Proposal>(content);
+                proposal = requestedWindow.focusedStyle ? ReadPair(content) : JsonUtility.FromJson<Proposal>(content);
             }
             catch (ArgumentException)
             {
@@ -958,7 +1109,9 @@ namespace DemonsWithin
             SelectedCount++;
             Log("selected", step, requestId, requestedWindow.number, goal: offer.goal, branches: proposal.branches,
                 latency: latency, dispatch: dispatch, pattern: offer.pattern, evidence: offer.evidence);
-            if (requestedWindow != sealedWindow || !PremiseHolds(offer.goal, offer.pattern, player, windows.Distance, windows.Threat))
+            if (requestedWindow != sealedWindow || offer.goal == "read_style" && !StillValid(requestedWindow.lesson) ||
+                !FreshReply(offer.goal, requestedWindow.afterMiss?.revision ?? -1) ||
+                !PremiseHolds(offer.goal, offer.pattern, player, windows.Distance, windows.Threat))
             {
                 Reject(step, "Strategy premise changed", latency, dispatch);
                 return;
@@ -972,9 +1125,19 @@ namespace DemonsWithin
             var candidate = new Strategy
             {
                 Id = requestId, Window = requestedWindow.number, Goal = offer.goal, Names = proposal.branches,
+                Lesson = requestedWindow.lesson,
+                GroundPair = requestedWindow.groundPair,
+                BeatRevision = requestedWindow.style?.beatRevision ?? 0,
+                AirExample = requestedWindow.style?.airExample ?? 0,
+                ReplyRevision = requestedWindow.afterMiss?.revision ?? -1,
                 Branches = moves, Pattern = offer.pattern, ReplayPending = offer.repeatOpener,
                 Requested = requestedAt, Expires = fightTime + WindowSeconds
             };
+            if (offer.goal == ReplyGoal && plan != null && plan.Goal != "read_style" &&
+                plan.PauseReason == null && routePlan == null && !windows.Threat)
+                EndPlan(step, "New repeated counter");
+            // Preserve a reason for every accepted proposal that never became active.
+            DiscardQueued(step, "Superseded by newer proposal");
             bool defer = plan != null;
             Log(defer ? "queued" : "accepted", step, candidate.Id, candidate.Window, goal: candidate.Goal, branches: candidate.Names,
                 latency: latency, dispatch: dispatch, pattern: offer.pattern, evidence: offer.evidence,
@@ -992,20 +1155,31 @@ namespace DemonsWithin
             Activate(candidate, step);
         }
 
+        private void DiscardQueued(int step, string reason)
+        {
+            if (queuedPlan == null) return;
+            Log("discarded", step, queuedPlan.Id, queuedPlan.Window, reason: reason,
+                goal: queuedPlan.Goal, branches: queuedPlan.Names);
+            queuedPlan = null;
+        }
+
+        private bool Usable(Strategy candidate, DuelFighter player) =>
+            fightTime < candidate.Expires && FreshReply(candidate.Goal, candidate.ReplyRevision) &&
+            (candidate.Goal != "read_style" || StillValid(candidate.Lesson)) &&
+            PremiseHolds(candidate.Goal, candidate.Pattern, player, windows.Distance, windows.Threat) &&
+            !HasContradictingResponse(candidate.Pattern);
+
         private void ActivateQueued(int step, DuelFighter player)
         {
             if (plan != null || queuedPlan == null)
                 return;
-            var candidate = queuedPlan;
-            queuedPlan = null;
-            if (fightTime >= candidate.Expires ||
-                !PremiseHolds(candidate.Goal, candidate.Pattern, player, windows.Distance, windows.Threat) ||
-                HasContradictingResponse(candidate.Pattern))
+            if (!Usable(queuedPlan, player) || queuedPlan.LiveMove && !FreshMove(queuedPlan, step))
             {
-                Log("discarded", step, candidate.Id, candidate.Window, reason: "Queued strategy became stale",
-                    goal: candidate.Goal, branches: candidate.Names);
+                DiscardQueued(step, "Queued strategy became stale");
                 return;
             }
+            var candidate = queuedPlan;
+            queuedPlan = null;
             Activate(candidate, step);
             Log("activated", step, candidate.Id, candidate.Window, goal: candidate.Goal, branches: candidate.Names);
         }
@@ -1020,10 +1194,14 @@ namespace DemonsWithin
 
         private void Activate(Strategy candidate, int step)
         {
+            AppliedCount++;
             plan = candidate;
-            plan.Expires = fightTime + WindowSeconds;
+            // A forecast is attached to a particular beat. Waiting in the queue
+            // must not buy three extra seconds to use it after the fact.
+            if (!candidate.LiveMove && (candidate.Goal != "read_style" || candidate.Names[0] is not (GuardEcho or BeatStep)))
+                plan.Expires = fightTime + WindowSeconds;
             Status = "Strategy active";
-            DecisionSummary = $"Chose {candidate.Goal} for {WindowSeconds:0} seconds.";
+            DecisionSummary = $"Chose {candidate.Goal} for {StrategyRemaining:0.#} seconds.";
             int applied = Math.Max(0, (int)((Time.realtimeSinceStartupAsDouble - candidate.Requested) * 1000));
             Log("strategy_applied", step, candidate.Id, candidate.Window, goal: candidate.Goal,
                 branches: candidate.Names, applied: applied);
@@ -1056,6 +1234,7 @@ namespace DemonsWithin
         {
             ExpireStrategy(step);
             ReviewRoute(player, distance, step);
+            ReviewReturn(step, player, demon);
             if (demon.Phase is FighterPhase.Stagger or FighterPhase.Broken or FighterPhase.Down)
             {
                 Interrupt(demon.Phase == FighterPhase.Broken ? "Posture broken" : "Hit reaction", step);
@@ -1081,7 +1260,10 @@ namespace DemonsWithin
             else if (!PlanContextHolds())
                 EndPlan(step, "Strategy premise changed");
 
-            bool PlanContextHolds() => player.IsAirborne && demon.IsAirborne && demon.AirStyle != null &&
+            bool PlanContextHolds() => plan.Goal == "read_style" ? OwnsPendingStep || OwnsReturn || StillValid(plan.Lesson) :
+                plan.Goal == ReplyGoal ? FreshReply(plan.Goal, plan.ReplyRevision) &&
+                    PremiseHolds(plan.Goal, plan.Pattern, player, distance, threat) :
+                player.IsAirborne && demon.IsAirborne && demon.AirStyle != null &&
                 Array.IndexOf(plan.Names, StyleBranchName(Array.IndexOf(demon.Loadout.Styles, demon.AirStyle), true)) >= 0 ||
                 PremiseHolds(plan.Goal, plan.Pattern, player, distance, threat);
         }
@@ -1090,6 +1272,14 @@ namespace DemonsWithin
         {
             if (routePlan == null)
                 return;
+            // Route expiry is independent of the strategy timer. A route still waiting for
+            // its first action must not outlive the player preference that selected it.
+            if (Mirror?.Personality != null && style != null && routePlan.RouteTactic == null &&
+                routePlan.Lesson.Asset != style.Candidate.Asset)
+            {
+                CloseRoute(step, "opener_preference_changed");
+                return;
+            }
             if (player.Phase == FighterPhase.Down || fightTime >= routePlan.RouteExpires)
             {
                 CloseRoute(step, "intended_opener_expired");
@@ -1122,6 +1312,8 @@ namespace DemonsWithin
         private bool PremiseHolds(string goal, Sample pattern, DuelFighter player, float distance, bool threat) => goal switch
         {
             "contain_pressure" => GoalInRange(goal, distance) && (pressureStarts.Count != 0 || threat),
+            ReplyGoal => player != null && !player.IsAirborne && player.Phase != FighterPhase.Down &&
+                distance <= 4.2f && !IsRecheckingAt(OpponentModel.Band(distance)),
             "pursue" => !IsRecheckingAt(OpponentModel.Band(distance)) && (distance > 2.15f || !threat &&
                 (fightTime - retreatAt <= 1.15f || CurrentRead(pattern, distance))),
             "flank" => GoalInRange(goal, distance) && player?.Phase != FighterPhase.Guard,
@@ -1204,7 +1396,7 @@ namespace DemonsWithin
         }
 
         internal static bool IsTrackedAction(string tactic) =>
-            tactic is "launch_recovery" or "slide_intercept" || BranchStyle(tactic, true) >= 0;
+            tactic is "launch_recovery" or "slide_intercept" or ReplyBranch or PairEcho or SequenceEcho || BranchStyle(tactic, true) >= 0;
 
         internal void NoteActionCheck(int step, string tactic, string state)
         {
@@ -1242,11 +1434,26 @@ namespace DemonsWithin
                 return;
             if (tactic == "repeat_setup")
                 plan.ReplayPending = false;
-            if (IsTrackedAction(tactic))
+            if (plan.LiveMove || IsTrackedAction(tactic))
                 plan.StartedActions.Add(tactic);
             DecisionSummary = $"Executed {tactic} under {plan.Goal}.";
             Log("used", step, id, plan.Window, tactic: tactic, goal: plan.Goal,
                 latency: (int)((now - plan.Requested) * 1000), pattern: plan.Pattern);
+            if (plan.BeforeCover != null)
+            {
+                RestoreAfterDefense(step, now, tactic);
+                return;
+            }
+            if (tactic == RecoveryBranch && OwnsReturn)
+            {
+                var row = ReturnChoice;
+                row.baitCounterAt = step;
+                row.baitCounterVersion = row.baitWatchVersion;
+                Log("style_return", step, id, plan.Window, tactic: tactic, goal: plan.Goal,
+                    evidence: new[] { row.usedAt, row.baitWatchStep, row.baitWatchVersion });
+                EndPlan(step, "Counter committed");
+            }
+            else if (tactic == ReplyBranch) EndPlan(step, "Counter committed");
         }
 
         private void ExpireStrategy(int step)
@@ -1259,8 +1466,12 @@ namespace DemonsWithin
         {
             if (plan == null)
                 return;
+            DropCoveredAnswer(step, "cover_not_started");
+            if (ReturnChoice is { usedAt: > 0, baitCounterAt: 0 } row)
+                row.baitCounterReason = reason;
             foreach (string tactic in plan.Names)
-                if (tactic is "launch_recovery" or "slide_intercept")
+                if (tactic is "launch_recovery" or "slide_intercept" or ReplyBranch or PairEcho or SequenceEcho ||
+                    tactic == "bait_step" && plan.LiveMove)
                     LogUnstartedAction(plan, tactic, step, reason);
             Log("ended", step, plan.Id, plan.Window, reason: reason, goal: plan.Goal, pattern: plan.Pattern);
             if (reason is "Strategy premise changed" or "Player changed response")
@@ -1313,6 +1524,7 @@ namespace DemonsWithin
         {
             if (settingsError != null)
                 return;
+            if (PerMove && DuelNativeInference.Prepare(settings)) return;
             warmup = LlmTacticsRequest.StartOllamaWarmup(settings);
             if (warmup == null)
                 return;
@@ -1328,8 +1540,13 @@ namespace DemonsWithin
         {
             AuditRevision++;
             if (audit.Count == AuditLimit)
+            {
                 audit.Dequeue();
+                DroppedEvents++;
+            }
             bool response = kind is "accepted" or "rejected" or "queued";
+            moveReport?.Update(id, step, kind, reason, tactic, basis);
+            var live = response ? measuring?.answer : null;
             audit.Enqueue(new LlmTacticsEvent
             {
                 requestId = id, step = step, kind = kind, tactic = tactic, reason = reason, goal = goal, window = window,
@@ -1338,28 +1555,31 @@ namespace DemonsWithin
                 timeSeconds = Time.realtimeSinceStartupAsDouble, observedSeconds = fightTime, remainingSeconds = StrategyRemaining,
                 stationarySeconds = stationarySeconds,
                 distanceMetres = windows.Distance, separationSpeed = separationSpeed, retreatSpeed = retreatSpeed,
-                transport = request?.Transport, timeoutPhase = response ? request?.TimeoutPhase : null,
-                serverMs = response ? request?.ServerMs ?? -1 : -1,
-                modelLoadMs = response ? request?.ModelLoadMs ?? -1 : -1,
-                inferenceMs = response ? request?.InferenceMs ?? -1 : -1,
+                transport = measuring != null ? measuring.answer?.backend ??
+                    (DuelNativeInference.Device != null ? "llama.cpp/" + DuelNativeInference.Device : "ollama") : request?.Transport,
+                timeoutPhase = response ? request?.TimeoutPhase : null,
+                serverMs = response ? live?.serverMs ?? request?.ServerMs ?? -1 : -1,
+                modelLoadMs = response ? live?.loadMs ?? request?.ModelLoadMs ?? -1 : -1,
+                inferenceMs = response ? live?.generateMs ?? request?.InferenceMs ?? -1 : -1,
                 serverCreatedMs = response ? request?.ServerCreatedMs ?? -1 : -1,
                 headersMs = response ? request?.HeadersMs ?? -1 : -1,
                 firstByteMs = response ? request?.FirstByteMs ?? -1 : -1,
                 bodyMs = response ? request?.BodyMs ?? -1 : -1,
-                polledMs = response ? request?.PollMs ?? -1 : -1,
+                polledMs = response ? measuring?.polledMs ?? request?.PollMs ?? -1 : -1,
                 decodedMs = response ? request?.DecodedMs ?? -1 : -1,
                 appliedMs = applied,
                 contextJson = kind == "request" ? JsonUtility.ToJson(requestedWindow) : context,
+                modelContext = kind == "request" ? context : null,
                 launchState = kind == "request" ? requestedWindow.launchState : windows.LaunchState,
                 namedAirState = kind == "request" ? requestedWindow.namedAirState : windows.NamedAirState,
                 slideState = kind == "request" ? requestedWindow.slideState : windows.SlideState,
                 attackIn = AuditWindow(windows.AttackIn), evadeIn = AuditWindow(windows.DodgeIn),
                 hitIn = windows.Threat ? AuditWindow(windows.HitIn) : -1f, sideStepIn = AuditWindow(windows.SideStepIn),
                 circleIn = AuditWindow(windows.CircleIn), pressureStarts = pressureStarts.Count,
-                requestBytes = kind == "request" ? request.RequestBytes : 0,
-                sampleCount = kind == "request" ? requestedWindow.samples.Length : 0,
-                citedSamples = evidence?.Length ?? 0, promptTokens = response ? request?.PromptTokens ?? 0 : 0,
-                completionTokens = response ? request?.CompletionTokens ?? 0 : 0
+                requestBytes = kind == "request" ? measuring?.Ticket.Bytes ?? request.RequestBytes : 0,
+                sampleCount = kind == "request" && !requestedWindow.focusedStyle ? requestedWindow.samples.Length : 0,
+                citedSamples = evidence?.Length ?? 0, promptTokens = response ? live?.inputTokens ?? request?.PromptTokens ?? 0 : 0,
+                completionTokens = response ? live?.outputTokens ?? request?.CompletionTokens ?? 0 : 0
             });
         }
 

@@ -56,17 +56,28 @@ namespace DemonsWithin
 
         private void ShowSlide(DuelFighter fighter, ref SlideTrail trail)
         {
-            if (fighter == null || !fighter.IsSliding)
+            if (fighter == null || fighter.Phase != FighterPhase.Dodge)
                 return;
             Vector3 ground = fighter.GetRenderPose().position;
             if (!fighter.TryGetSurfaceAt(ground, out ground.y))
                 return;
             if (trail.Version != fighter.ActionVersion)
+            {
                 trail = new SlideTrail { Version = fighter.ActionVersion, Position = ground };
+                if (!fighter.IsSliding) styleEffects?.Emit(DuelStyleEffects.Cue.Step, ground, fighter.DodgeDirection);
+            }
+            if (!fighter.IsSliding) return;
             if ((ground - trail.Position).sqrMagnitude < (trail.Stamps == 0 ? .10f * .10f : .42f * .42f))
                 return;
 
             Vector3 heading = fighter.DodgeDirection;
+            if (styleEffects != null)
+            {
+                styleEffects.Emit(DuelStyleEffects.Cue.Slide, ground, heading);
+                trail.Position = ground;
+                trail.Stamps++;
+                return;
+            }
             Quaternion rotation = Quaternion.LookRotation(heading);
             Vector3 edge = rotation * Vector3.right * (trail.Stamps % 2 == 0 ? 1f : -1f);
             Vector3 origin = ground + Vector3.up * .022f - heading * .13f;
@@ -80,6 +91,11 @@ namespace DemonsWithin
 
         private void ShowJumpTakeoff(Vector3 position, Vector3 heading)
         {
+            if (styleEffects != null)
+            {
+                styleEffects.Emit(DuelStyleEffects.Cue.Jump, position, heading);
+                return;
+            }
             position += Vector3.up * .024f;
             Quaternion rotation = Quaternion.LookRotation(heading);
             ShowFootwork("Takeoff arcs", takeoffArc, position, rotation, Vector3.one,
@@ -96,6 +112,11 @@ namespace DemonsWithin
 
         private void ShowDiveImpact(Vector3 position, Vector3 heading)
         {
+            if (styleEffects != null)
+            {
+                styleEffects.Emit(DuelStyleEffects.Cue.Dive, position + heading * .16f, heading);
+                return;
+            }
             Vector3 origin = position + Vector3.up * .026f + heading * .24f;
             Quaternion rotation = Quaternion.LookRotation(heading);
             ShowFootwork("Dive shockwave", diveArc, origin, rotation, new Vector3(1.86f, 1f, 1.72f),

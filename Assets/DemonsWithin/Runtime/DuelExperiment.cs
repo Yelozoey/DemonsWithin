@@ -61,13 +61,335 @@ namespace DemonsWithin
                 var arena = UnityEngine.Object.FindAnyObjectByType<DuelArena>();
                 Check(arena != null && !arena.IsComboTraining && arena.gameObject.scene.path == ArenaPath,
                     "Blood Moon scene required");
+                string checkSuite = Environment.GetEnvironmentVariable("DEMONS_TRACE_SUITE");
+                if (checkSuite == "80")
+                {
+                    arena.VerifyLongPressure(folder);
+                    EditorApplication.Exit(0);
+                    return;
+                }
+                if (checkSuite is "78" or "79")
+                {
+                    arena.VerifyRepeatRetreat(folder, checkSuite == "79");
+                    EditorApplication.Exit(0);
+                    return;
+                }
+                if (checkSuite == "77")
+                {
+                    LlmTacticsPlanner.VerifyCoveredProbe(arena.Player);
+                    EditorApplication.Exit(0);
+                    return;
+                }
+                if (checkSuite is "75" or "76")
+                {
+                    arena.VerifyStoppedAnswers(folder, checkSuite == "76");
+                    EditorApplication.Exit(0);
+                    return;
+                }
+                if (checkSuite is "72" or "73" or "74")
+                {
+                    arena.VerifyProbeStrings(folder, checkSuite == "73", checkSuite == "74");
+                    EditorApplication.Exit(0);
+                    return;
+                }
+                if (checkSuite == "71")
+                {
+                    arena.VerifyProbeMotion(folder);
+                    EditorApplication.Exit(0);
+                    return;
+                }
+                if (checkSuite == "70")
+                {
+                    arena.VerifyEscapeGeometry(folder);
+                    EditorApplication.Exit(0);
+                    return;
+                }
+                if (checkSuite is "68" or "69")
+                {
+                    arena.VerifyOpportunityProfile(folder);
+                    if (checkSuite == "68")
+                    {
+                        EditorApplication.Exit(0);
+                        return;
+                    }
+                    checkSuite = "67";
+                }
+                if (checkSuite is "66" or "67")
+                {
+                    arena.VerifySequenceResponse(folder);
+                    if (checkSuite == "66")
+                    {
+                        EditorApplication.Exit(0);
+                        return;
+                    }
+                    checkSuite = "65";
+                }
+                if (checkSuite is "64" or "65")
+                {
+                    arena.VerifySequenceMemory(folder);
+                    if (checkSuite == "64")
+                    {
+                        EditorApplication.Exit(0);
+                        return;
+                    }
+                    checkSuite = "63";
+                }
+                if (checkSuite is "62" or "63")
+                {
+                    arena.VerifyFootwork(folder);
+                    if (checkSuite == "62")
+                    {
+                        EditorApplication.Exit(0);
+                        return;
+                    }
+                    checkSuite = "61";
+                }
+                if (checkSuite is "60" or "61")
+                {
+                    arena.VerifyAnticipatedStep(folder);
+                    if (checkSuite == "60")
+                    {
+                        EditorApplication.Exit(0);
+                        return;
+                    }
+                    checkSuite = "59";
+                }
+                if (checkSuite is "58" or "59")
+                {
+                    arena.VerifyForecastQueue(folder);
+                    if (checkSuite == "58")
+                    {
+                        EditorApplication.Exit(0);
+                        return;
+                    }
+                    checkSuite = "57";
+                }
+                if (checkSuite is "56" or "57")
+                {
+                    arena.VerifyReturnOrigins(folder);
+                    arena.VerifyMovingTakeoff(folder);
+                    if (checkSuite == "56")
+                    {
+                        EditorApplication.Exit(0);
+                        return;
+                    }
+                    checkSuite = "55";
+                }
+                if (checkSuite is "54" or "55")
+                {
+                    arena.VerifyLaunchPath(folder);
+                    if (checkSuite == "54")
+                    {
+                        EditorApplication.Exit(0);
+                        return;
+                    }
+                    checkSuite = "53";
+                }
+                if (checkSuite is "52" or "53")
+                {
+                    arena.VerifyGroundReaction(folder);
+                    if (checkSuite == "52")
+                    {
+                        EditorApplication.Exit(0);
+                        return;
+                    }
+                    checkSuite = "51";
+                }
+                if (checkSuite is "50" or "51")
+                {
+                    arena.VerifyGroundPairs(folder);
+                    if (checkSuite == "50")
+                    {
+                        EditorApplication.Exit(0);
+                        return;
+                    }
+                    checkSuite = "49";
+                }
+                if (checkSuite is "48" or "49")
+                {
+                    arena.VerifyContinuations(folder);
+                    if (checkSuite == "48")
+                    {
+                        EditorApplication.Exit(0);
+                        return;
+                    }
+                    checkSuite = "47";
+                }
+                if (checkSuite is "46" or "47")
+                {
+                    arena.VerifyPoseTiming(folder);
+                    if (checkSuite == "46")
+                    {
+                        EditorApplication.Exit(0);
+                        return;
+                    }
+                    checkSuite = "45";
+                }
+                if (checkSuite is "44" or "45")
+                {
+                    arena.VerifyLaunchTrades(folder);
+                    if (checkSuite == "44")
+                    {
+                        EditorApplication.Exit(0);
+                        return;
+                    }
+                    checkSuite = "43";
+                }
+                if (checkSuite is "42" or "43")
+                {
+                    arena.VerifyDefenseForks(folder);
+                    if (checkSuite == "42")
+                    {
+                        EditorApplication.Exit(0);
+                        return;
+                    }
+                    checkSuite = "41";
+                }
+                if (checkSuite is "40" or "41")
+                {
+                    arena.VerifyLaunchExits(folder);
+                    if (checkSuite == "40")
+                    {
+                        EditorApplication.Exit(0);
+                        return;
+                    }
+                }
+                if (checkSuite is "38" or "39" or "41")
+                {
+                    arena.VerifyAirInputs(folder);
+                    if (checkSuite == "38")
+                    {
+                        EditorApplication.Exit(0);
+                        return;
+                    }
+                }
+                if (checkSuite is "37" or "39" or "41")
+                {
+                    arena.VerifyClosing(folder);
+                    arena.VerifyDefense(folder);
+                    arena.VerifyFlow(folder);
+                    Debug.Log("Duel QA: combined fighting, perception and camera checks passed");
+                    EditorApplication.Exit(0);
+                    return;
+                }
+                if (Environment.GetEnvironmentVariable("DEMONS_TRACE_SUITE") == "36")
+                {
+                    arena.VerifyClosing(folder);
+                    EditorApplication.Exit(0);
+                    return;
+                }
+                if (Environment.GetEnvironmentVariable("DEMONS_TRACE_SUITE") == "35")
+                {
+                    arena.VerifyDefense(folder);
+                    EditorApplication.Exit(0);
+                    return;
+                }
+                if (Environment.GetEnvironmentVariable("DEMONS_TRACE_SUITE") == "34")
+                {
+                    arena.VerifyFlow(folder);
+                    EditorApplication.Exit(0);
+                    return;
+                }
                 VerifyTransfer();
                 var fixture = new ExchangeFixture(arena);
                 fixture.VerifyRetreat(folder);
                 foreach (var history in new[] { DuelResponse.Wait, DuelResponse.Guard, DuelResponse.Retreat })
                     new ExchangeFixture(arena).VerifyHistory(folder, history);
                 arena.VerifyReplay(folder);
-                if (Environment.GetEnvironmentVariable("DEMONS_TRACE_SUITE") == "4")
+                if (Environment.GetEnvironmentVariable("DEMONS_TRACE_SUITE") == "33")
+                    arena.VerifyChainTiming(folder);
+                else if (Environment.GetEnvironmentVariable("DEMONS_TRACE_SUITE") is "31" or "32")
+                {
+                    arena.VerifyPersonality(folder);
+                    arena.VerifyChainTiming(folder, true);
+                    arena.VerifyMirror(Directory.CreateDirectory(Path.Combine(folder, "local")).FullName, false);
+                    if (Environment.GetEnvironmentVariable("DEMONS_TRACE_SUITE") == "32")
+                    {
+                        arena.VerifyMirror(Directory.CreateDirectory(Path.Combine(folder, "live")).FullName, true);
+                        return;
+                    }
+                }
+                else if (Environment.GetEnvironmentVariable("DEMONS_TRACE_SUITE") == "30")
+                {
+                    string local = Directory.CreateDirectory(Path.Combine(folder, "local")).FullName;
+                    string live = Directory.CreateDirectory(Path.Combine(folder, "live")).FullName;
+                    arena.VerifyMirror(local, false);
+                    arena.VerifyMirror(live, true);
+                    return;
+                }
+                else if (Environment.GetEnvironmentVariable("DEMONS_TRACE_SUITE") is "28" or "29")
+                {
+                    bool live = Environment.GetEnvironmentVariable("DEMONS_TRACE_SUITE") == "29";
+                    arena.VerifyMirror(folder, live);
+                    if (live) return;
+                }
+                else if (Environment.GetEnvironmentVariable("DEMONS_TRACE_SUITE") == "27")
+                {
+                    arena.VerifyReplyTrust(folder);
+                    arena.VerifyReplyCosts(folder);
+                }
+                else if (Environment.GetEnvironmentVariable("DEMONS_TRACE_SUITE") == "26")
+                {
+                    arena.VerifyReplyTrust(folder);
+                    arena.VerifyReplyCosts(folder);
+                    arena.VerifyCombatWindows(folder, true);
+                    arena.VerifyStyleRoles(folder);
+                }
+                else if (Environment.GetEnvironmentVariable("DEMONS_TRACE_SUITE") == "25")
+                    arena.VerifyReplyCosts(folder);
+                else if (Environment.GetEnvironmentVariable("DEMONS_TRACE_SUITE") is "22" or "23" or "24")
+                {
+                    bool live = Environment.GetEnvironmentVariable("DEMONS_TRACE_SUITE") != "22";
+                    arena.VerifyReplies(folder, live);
+                    if (live) return;
+                }
+                else if (Environment.GetEnvironmentVariable("DEMONS_TRACE_SUITE") == "21")
+                {
+                    arena.VerifyContinuousChoices(folder, "prior");
+                    arena.VerifyContinuousChoices(folder, "candidate");
+                    arena.VerifyContinuousChoices(folder, "wide");
+                    arena.VerifyContinuousChoices(folder, "held-prior");
+                    arena.VerifyContinuousChoices(folder, "held");
+                }
+                else if (Environment.GetEnvironmentVariable("DEMONS_TRACE_SUITE") == "20")
+                {
+                    arena.VerifyCombatWindows(folder, true);
+                    arena.VerifyStyleRoles(folder);
+                }
+                else if (Environment.GetEnvironmentVariable("DEMONS_TRACE_SUITE") == "19")
+                    arena.VerifyStyleRoles(folder);
+                else if (Environment.GetEnvironmentVariable("DEMONS_TRACE_SUITE") == "18")
+                    arena.VerifyCombatWindows(folder, true);
+                else if (Environment.GetEnvironmentVariable("DEMONS_TRACE_SUITE") == "17")
+                {
+                    arena.VerifyCombatWindows(folder);
+                    arena.VerifyReadLoop(folder, true, true);
+                }
+                else if (Environment.GetEnvironmentVariable("DEMONS_TRACE_SUITE") == "16")
+                    arena.VerifyCombatWindows(folder);
+                else if (Environment.GetEnvironmentVariable("DEMONS_TRACE_SUITE") is "14" or "15")
+                    arena.VerifyReadLoop(folder, Environment.GetEnvironmentVariable("DEMONS_TRACE_SUITE") == "15");
+                else if (Environment.GetEnvironmentVariable("DEMONS_TRACE_SUITE") is "12" or "13")
+                    arena.VerifyReads(folder, Environment.GetEnvironmentVariable("DEMONS_TRACE_SUITE") == "13");
+                else if (Environment.GetEnvironmentVariable("DEMONS_TRACE_SUITE") is "10" or "11")
+                    arena.VerifyRanker(folder, Environment.GetEnvironmentVariable("DEMONS_TRACE_SUITE") == "11");
+                else if (Environment.GetEnvironmentVariable("DEMONS_TRACE_SUITE") == "9")
+                {
+                    arena.VerifyContinuations(folder);
+                    arena.VerifyBait(folder);
+                    arena.VerifyImitation(folder);
+                    arena.VerifyStyleMemory(folder);
+                }
+                else if (Environment.GetEnvironmentVariable("DEMONS_TRACE_SUITE") == "8")
+                {
+                    arena.VerifyImitation(folder);
+                    arena.VerifyStyleMemory(folder);
+                }
+                else if (Environment.GetEnvironmentVariable("DEMONS_TRACE_SUITE") == "7")
+                    arena.VerifyImitation(folder);
+                else if (Environment.GetEnvironmentVariable("DEMONS_TRACE_SUITE") is "5" or "6")
+                    arena.VerifySlideOrigins(folder, Environment.GetEnvironmentVariable("DEMONS_TRACE_SUITE") == "6");
+                else if (Environment.GetEnvironmentVariable("DEMONS_TRACE_SUITE") == "4")
                     arena.VerifyTree(folder);
                 else if (Environment.GetEnvironmentVariable("DEMONS_TRACE_SUITE") == "3")
                     arena.VerifyLab(folder);
@@ -141,6 +463,8 @@ namespace DemonsWithin
             player = arena.Player;
             demon = arena.Demon;
             opponent = UnityEngine.Object.FindAnyObjectByType<DuelOpponent>();
+            // This controlled history fixture deliberately requires an unprovoked repeat_setup.
+            opponent.LegacyInitiative = true;
             opponent.ResetOpponent();
             opponent.Tactics.BeginExperiment();
             opponent.EnableLlmMode(0);

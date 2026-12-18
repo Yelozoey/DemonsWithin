@@ -37,6 +37,12 @@ namespace DemonsWithin
             IntersectsProjected(origin, target, Vector3.zero);
 
         internal bool IntersectsProjected(Transform origin, CharacterController target, Vector3 relativeTravel)
+            => Test(origin, target, relativeTravel, out _, out _, out _);
+
+        // The launch audit consumes this very test, in the box's axes. A proxy
+        // based on centre-to-centre range cannot distinguish a sidestep or a jump.
+        internal bool Test(Transform origin, CharacterController target, Vector3 relativeTravel,
+            out Vector3 gap, out float radius, out bool behind)
         {
             Vector3 centre = origin.TransformPoint(Center);
             Quaternion rotation = origin.rotation * Quaternion.Euler(0f, Yaw, 0f);
@@ -44,9 +50,10 @@ namespace DemonsWithin
             Vector3 capsule = Quaternion.Inverse(rotation) *
                 (target.transform.TransformPoint(target.center) - centre + relativeTravel);
             Vector3 scale = Abs(target.transform.lossyScale);
-            float radius = target.radius * Mathf.Max(scale.x, scale.z);
+            radius = target.radius * Mathf.Max(scale.x, scale.z);
             float segment = Mathf.Max(0f, target.height * scale.y * 0.5f - radius);
-            Vector3 gap = Vector3.Max(Abs(capsule) - extent - Vector3.up * segment, Vector3.zero);
+            gap = Vector3.Max(Abs(capsule) - extent - Vector3.up * segment, Vector3.zero);
+            behind = capsule.z < 0f;
             return gap.sqrMagnitude <= radius * radius;
         }
 
@@ -117,6 +124,8 @@ namespace DemonsWithin
         [Min(0)] public int HitStart = 20;
         [Min(0)] public int HitEnd = 26;
         public List<Vector2Int> AdditionalHitWindows = new();
+        [Tooltip("各段命中停顿取样的动作帧。留空使用该段判定首帧，仅作用于表现。")]
+        public List<float> ContactFrames = new();
         public GroundHitstun Hitstun;
         public List<GroundHitstun> AdditionalHitstun = new();
         [Min(0)] public int DefenseStart = 3;
@@ -187,6 +196,13 @@ namespace DemonsWithin
                 end = Mathf.Clamp(window.y, start, Length);
             }
             return new Vector2Int(start, end);
+        }
+
+        public float ContactFrame(int index)
+        {
+            Vector2Int window = StrikeWindow(index);
+            float frame = ContactFrames != null && index < ContactFrames.Count ? ContactFrames[index] : window.x;
+            return Mathf.Clamp(frame, window.x, Mathf.Max(window.x, window.y - 1));
         }
 
         public bool HasActiveStrike(float frame)

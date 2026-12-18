@@ -1,0 +1,14 @@
+{
+  "local": "2026-12-17 12:10:21 +08:00",
+  "sha256": "EBF32B0B67F82CF3415129F21FF9AA2D6BBD48CD5C4E95FA487E216BE78AE53A",
+  "harness": "937927B3E3CB1819351577610C7F3F1E1823092D0B1812875641586AAF554796",
+  "worker": "4D5B22302461FCEE618512D67EB5EDCD16ADC07875A0DDD90898D8990714E0C5",
+  "engine": "FC2079EB373804BC592BD9F9CDFDC63A8A3837F0C902FD68271F029A8025ED40",
+  "initial": "4B8FEBBA60637505D5B6A8587841EE5F4929AC5FCE155BFC33A8FB605D837BF8",
+  "dataset": "2A9B2584951D5BFC7223C2EFCF7C92D5DD4C65F95CC3BCEED9D3F306B477CC34",
+  "batch": "bt18",
+  "scripts": "pulse:burstspan2x1 vary:burstfeintspan2x3 loose:burstsparsereversespan3x2 reverse:burstdriftreversespan3x0 bait:burstsparsereverseslipspan2x1 speed:burstreverseslipspan2x2",
+  "order": "R7 / R8",
+  "readout": "同一引擎六组、压制与疏攻、换流式和多打一次。总体承伤、复刻、真实退步次数与反击命中独立统计。另用去重实战和续招对照复核原权重、R7、R8 的选招、画像、延迟和失败。只认退步后同一招可见收招发生的执行。",
+  "qualification": "只用训练和开发集选权重。若后续根据此批结果调整，另留新对局验证。"
+}

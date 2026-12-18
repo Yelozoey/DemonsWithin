@@ -1,0 +1,72 @@
+{
+  "base_sha256": "183715c435899236895da3869489cc30ac241476b4971a20285b1a462818a5b4",
+  "manifest": "1569a7c42268a1151349b3b9bcd189a24a907a03d6ee6e40efe260e4e0725bae",
+  "models": {
+    "focus8": "36bfda9f9cd7001fe9d811e12b4612694d3029a990cf0ac8c01da3ebe077b242",
+    "refine8": "e03aabc7c69e3047f69f319e611206896f00f2692a42ea7618ee7f0b8fe4162a",
+    "refine8b": "74c4e9d3a5e42a76e06b2ae868f83de843206cb73758ca28379d70d04f5f0e95"
+  },
+  "counts": {
+    "observed": 273,
+    "reconstructed": 143,
+    "portrait": 6,
+    "counterfactual": 589,
+    "style_control": 48
+  },
+  "scores": {
+    "focus8": {
+      "observed": 1.0,
+      "reconstructed": 1.0,
+      "portrait": 1.0,
+      "counterfactual": 0.9779286926994907,
+      "style_control": 0.7083333333333334,
+      "macro": 1.0,
+      "accuracy": 0.9745042492917847,
+      "paired": 0.8888888888888888,
+      "pairs": 144,
+      "rms_ratio": 0.14044217765331268,
+      "max_ratio": 0.5050936937332153,
+      "loss": 0.10250131785869598,
+      "score": 0.9886300396557322,
+      "selection": 0.9590855337073724,
+      "eligible": false
+    },
+    "refine8": {
+      "observed": 1.0,
+      "reconstructed": 1.0,
+      "portrait": 1.0,
+      "counterfactual": 0.9881154499151104,
+      "style_control": 0.875,
+      "macro": 1.0,
+      "accuracy": 0.987724268177526,
+      "paired": 0.9305555555555556,
+      "pairs": 144,
+      "rms_ratio": 0.16285711526870728,
+      "max_ratio": 0.5498934984207153,
+      "loss": 0.045635588467121124,
+      "score": 0.9896641518894271,
+      "selection": 0.9745478624393463,
+      "eligible": true
+    },
+    "refine8b": {
+      "observed": 0.9926739926739927,
+      "reconstructed": 0.993006993006993,
+      "portrait": 1.0,
+      "counterfactual": 0.9830220713073005,
+      "style_control": 0.9583333333333334,
+      "macro": 0.9970760233918128,
+      "accuracy": 0.9858356940509915,
+      "paired": 0.9166666666666666,
+      "pairs": 144,
+      "rms_ratio": 0.16531260311603546,
+      "max_ratio": 0.5499697923660278,
+      "loss": 0.0494530089199543,
+      "score": 0.9839347885217977,
+      "selection": 0.9717612369101947,
+      "eligible": false
+    }
+  },
+  "selected": "refine8",
+  "adapter_sha256": "e03aabc7c69e3047f69f319e611206896f00f2692a42ea7618ee7f0b8fe4162a",
+  "parameters": 83968
+}

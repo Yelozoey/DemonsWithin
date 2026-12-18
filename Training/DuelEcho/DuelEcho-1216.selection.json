@@ -1,0 +1,29 @@
+{
+  "name": "focus8",
+  "adapter": "36bfda9f9cd7001fe9d811e12b4612694d3029a990cf0ac8c01da3ebe077b242",
+  "base": "183715c435899236895da3869489cc30ac241476b4971a20285b1a462818a5b4",
+  "fit": {
+    "rank": 8,
+    "seed": 997,
+    "batch": 64,
+    "lr": 0.0011,
+    "anchor": 0.025,
+    "epochs": 53,
+    "dropout": 0.03,
+    "synthetic": 1.0,
+    "balance": 0.43
+  },
+  "manifest": "0169713603a3d0d3978d27fe0b533a2de55e4afd062a88a53a37f3b689224c3b",
+  "test": "fbf143bce93e7eef34ae38e32c2b374ade4e1fc4d5d18a3f72ccbd7968cb89ce",
+  "basis": "Highest predeclared dev score with RMS below .18 and maximum below .55",
+  "sets": [
+    "data01/test",
+    "burstfeint3",
+    "footrightslow0",
+    "footstutter0",
+    "burstvary1",
+    "chain",
+    "switch",
+    "silence"
+  ]
+}

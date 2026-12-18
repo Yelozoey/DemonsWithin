@@ -12,7 +12,7 @@ namespace DemonsWithin.Editor
         private const string Resources = "Assets/DemonsWithin/Resources";
         private const string Lucy = "Assets/Lucy";
         private const string Battle = Lucy + "/Animation/Battle/Root/";
-        private const string Walk = Lucy + "/Animation/Movement/Inplace/";
+        private const string Walk = Lucy + "/Animation/Movement/Root/";
 
         [MenuItem("Tools/Demons Within/Create Missing Prototype Assets", priority = 120)]
         public static void CreateMissing()
@@ -52,11 +52,16 @@ namespace DemonsWithin.Editor
                 asset.Idle = Clip(Lucy + "/Animation/Lucy_Idle.FBX");
                 asset.CombatIdle = Clip(Lucy + "/Animation/Battle/Root/Lucy_Fight_Idle_Root.FBX");
                 asset.CombatToIdle = Clip(Lucy + "/Animation/Battle/Root/Lucy_Fight2Idle_Root.FBX");
+                asset.TurnLeft90 = Clip(Lucy + "/Animation/Movement/Inplace/Lucy_TurnL_90_Inplace.FBX");
+                asset.TurnRight90 = Clip(Lucy + "/Animation/Movement/Inplace/Lucy_TurnR_90_Inplace.FBX");
+                asset.TurnLeft180 = Clip(Lucy + "/Animation/Movement/Inplace/Lucy_TurnL_180_Inplace.FBX");
+                asset.TurnRight180 = Clip(Lucy + "/Animation/Movement/Inplace/Lucy_TurnR_180_Inplace.FBX");
                 asset.Forward = Motion("Walk_F_Start", "Fight_Walk_F", "Walk_F_End");
                 asset.Back = Motion("Walk_B_Start", "Fight_Walk_B", "Walk_B_End");
                 asset.Left = Motion("Walk_L_Start", "Fight_Walk_L", "Walk_L_End");
                 asset.Right = Motion("Walk_R_Start", "Fight_Walk_R", "Walk_R_End");
                 asset.Run = Motion("Run_F_Start", "Run_F", "Run_F_Stop");
+                BindRootGaits(asset);
                 asset.Fades.Add(new AnimationFade { From = asset.Idle, To = asset.Forward.Start, Seconds = 0.12f });
                 asset.Fades.Add(new AnimationFade { From = asset.Forward.Start, To = asset.Forward.Loop, Seconds = 0.10f });
                 asset.Fades.Add(new AnimationFade { From = asset.Run.Loop, To = asset.Run.Stop, Seconds = 0.13f });
@@ -101,10 +106,46 @@ namespace DemonsWithin.Editor
 
         private static LocomotionClips Motion(string start, string loop, string stop) => new()
         {
-            Start = Clip(Walk + "Lucy_" + start + "_Inplace.FBX"),
-            Loop = Clip(Walk + "Lucy_" + loop + "_Inplace.FBX"),
+            Start = Clip(Walk + "Lucy_" + start + "_Root.FBX"),
+            Loop = Clip(Walk + "Lucy_" + loop + "_Root.FBX"),
             Stop = Clip(Lucy + "/Animation/Movement/Root/Lucy_" + stop + "_Root.FBX")
         };
+
+        public static void RefreshRootGaits()
+        {
+            var profile = AssetDatabase.LoadAssetAtPath<DuelAnimationProfile>(Combat + "/LucyAnimation.asset");
+            BindRootGaits(profile);
+            EditorUtility.SetDirty(profile);
+            AssetDatabase.SaveAssetIfDirty(profile);
+        }
+
+        private static void BindRootGaits(DuelAnimationProfile p)
+        {
+            AnimationClip Root(string name) => Clip(Walk + "Lucy_" + name + "_Root.FBX");
+            LocomotionClips Set(LocomotionClips clips, string loop, string start = null)
+            {
+                clips ??= new LocomotionClips();
+                clips.Loop = Root(loop);
+                clips.Start = start == null ? null : Root(start);
+                clips.ReferenceSpeed = Vector3.ProjectOnPlane(clips.Loop.averageSpeed, Vector3.up).magnitude;
+                Debug.Log($"[Gait] {loop}: {clips.Loop.averageSpeed:F3} {clips.Loop.length:F3}s start={clips.Start?.averageSpeed.magnitude}");
+                return clips;
+            }
+            p.Forward = Set(p.Forward, "Fight_Walk_F", "Walk_F_Start");
+            p.Back = Set(p.Back, "Fight_Walk_B", "Walk_B_Start");
+            p.Left = Set(p.Left, "Fight_Walk_L", "Walk_L_Start");
+            p.Right = Set(p.Right, "Fight_Walk_R", "Walk_R_Start");
+            p.ForwardRight = Set(p.ForwardRight, "Fight_Walk_FR");
+            p.ForwardLeft = Set(p.ForwardLeft, "Fight_Walk_FL");
+            p.BackRight = Set(p.BackRight, "Fight_Walk_BR");
+            p.BackLeft = Set(p.BackLeft, "Fight_Walk_BL");
+            p.Run = Set(p.Run, "Run_F", "Run_F_Start");
+            Array.Resize(ref p.RunDirections, 8);
+            var dirs = new[] { "F", "FR", "R", "BR", "B", "BL", "L", "FL" };
+            for (int i = 0; i < 8; i++)
+                p.RunDirections[i] = Set(p.RunDirections[i], "Run_" + dirs[i], i == 0 ? "Run_F_Start" : null);
+            p.Sprint = Set(p.Sprint, "Sprint_1", "Run_F_Start");
+        }
 
         private static AnimationClip Clip(string path)
         {

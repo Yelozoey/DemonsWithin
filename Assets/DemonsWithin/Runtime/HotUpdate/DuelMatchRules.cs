@@ -38,6 +38,14 @@ namespace DemonsWithin
 
         private readonly Settings settings;
         internal string Version { get; }
+        internal bool EqualDamage { get; }
+        internal float PlayerMultiplier => EqualDamage ? 1f :
+            settings.playerDamageMultiplier == 0f ? DefaultPlayerDamageMultiplier : settings.playerDamageMultiplier;
+
+        // The downloaded rules are immutable. A round can opt out of the
+        // single-player damage bonus without modifying training or other matches.
+        internal DuelMatchRules WithEqualDamage() => EqualDamage ? this :
+            new DuelMatchRules(settings, Version + "-equal", true);
         internal float MaxPosture => settings.maxPosture;
         internal float PostureRecovery => settings.postureRecoveryPerSecond;
         internal float PostureRecoveryDelay => settings.postureRecoveryDelaySeconds;
@@ -46,10 +54,20 @@ namespace DemonsWithin
         internal float AirOpenerWindow => settings.airOpenerWindowSeconds;
         internal float AirFollowupWindow => settings.airFollowupWindowSeconds;
 
-        private DuelMatchRules(Settings settings, string version)
+#if UNITY_EDITOR
+        internal DuelMatchRules WithTestBreakDuration(float seconds)
+        {
+            var copy = JsonUtility.FromJson<Settings>(JsonUtility.ToJson(settings));
+            copy.postureBreakSeconds = seconds;
+            return new DuelMatchRules(copy, "break-test", EqualDamage);
+        }
+#endif
+
+        private DuelMatchRules(Settings settings, string version, bool equal = false)
         {
             this.settings = settings;
             Version = version;
+            EqualDamage = equal;
         }
 
         internal int MaxHealth(int prefabHealth) => settings.maxHealth > 0 ? settings.maxHealth : prefabHealth;
@@ -57,7 +75,7 @@ namespace DemonsWithin
         {
             float amount = damage * settings.damageMultiplier;
             if (fromPlayer)
-                amount *= settings.playerDamageMultiplier == 0f ? DefaultPlayerDamageMultiplier : settings.playerDamageMultiplier;
+                amount *= PlayerMultiplier;
             return Mathf.RoundToInt(amount);
         }
 

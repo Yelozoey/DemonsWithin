@@ -16,6 +16,10 @@ MonoBehaviour:
   Idle: {fileID: -5416651000045457355, guid: bce44f2ab64e1c847b2ade1020ec6a3b, type: 3}
   CombatIdle: {fileID: 4165225970489652923, guid: 8d6c50bbe6aa8164b8c3e8b19f2a47ea, type: 3}
   CombatToIdle: {fileID: -2639274734655812228, guid: 8a2e14a09a71c6e44b53e08e800e47a2, type: 3}
+  TurnLeft90: {fileID: 1271441596445836385, guid: 7cbe0d40beea0dc41a903ccc8c945798, type: 3}
+  TurnRight90: {fileID: -9006379286027642281, guid: 57937497d7d11854c8d1c5400afd821d, type: 3}
+  TurnLeft180: {fileID: -2880089389114876318, guid: 544d5363de9956a43a69f2fd0e4c812f, type: 3}
+  TurnRight180: {fileID: 5119920636695121867, guid: 1292edeb8929e2848a63b939616c58a7, type: 3}
   DirectAttackRecovery:
   - {fileID: -986648249064247637, guid: 00337420b1e0b2843bd009061ae465d1, type: 3}
   - {fileID: -5625304920611467954, guid: 0196afd210df668429786d87bbc79587, type: 3}
@@ -166,88 +170,88 @@ MonoBehaviour:
   - {fileID: -7842499734798722923, guid: f86440036579784498cb1f6aa0aa1a6b, type: 3}
   - {fileID: -1048680142058244286, guid: f8886985baf65a34bab953ed8e1195cc, type: 3}
   Forward:
-    Start: {fileID: -3777942803645481349, guid: 040e42fcbac06644f9652bbbd104abde, type: 3}
-    Loop: {fileID: -4484266208002025138, guid: 13e21e1676df446459eea2ec9a0fe937, type: 3}
+    Start: {fileID: 1302449537258542769, guid: 14a26ff857b56a744a7166493c9043a4, type: 3}
+    Loop: {fileID: 2189116569001452754, guid: 373ceb13eb5b7e04294116a71b7ae638, type: 3}
     Stop: {fileID: -7183126782386793838, guid: 98f68fc3bf0ac5342af704dca9cd3a2f, type: 3}
-    ReferenceSpeed: 0
+    ReferenceSpeed: 1.7374138
   Back:
-    Start: {fileID: 5456988391473548335, guid: a31d2a512f6b923499955642c38f9890, type: 3}
-    Loop: {fileID: -2498834032547996610, guid: 53fbaff7c4aeef748a3120fd76564636, type: 3}
+    Start: {fileID: 747220765957722190, guid: 98ef4b842eec14e4aa2f01977ecc7bd7, type: 3}
+    Loop: {fileID: 5668443603817071437, guid: f236d085eae9e64408f6f7ff604831e2, type: 3}
     Stop: {fileID: 3488952236210754934, guid: a49703c27694fa0428cb612a23a86ed4, type: 3}
-    ReferenceSpeed: 0
+    ReferenceSpeed: 1.7366233
   Left:
-    Start: {fileID: 566313324165294110, guid: 38d3e7b575969dc4fa358cadbcbe2cbb, type: 3}
-    Loop: {fileID: 5787585460260255984, guid: 3e4b75b8e52f80c48831f153ebd751df, type: 3}
+    Start: {fileID: 6456832418963672172, guid: f0bd31e6f3a5c1245b303ec0e7f547e8, type: 3}
+    Loop: {fileID: -5362407590305301477, guid: 2d9f35375974cfe4b925817e37dbda63, type: 3}
     Stop: {fileID: 6550036991638482542, guid: cd493b0446dcd17458d1fcb8e32fd4c1, type: 3}
-    ReferenceSpeed: 0
+    ReferenceSpeed: 1.7449367
   Right:
-    Start: {fileID: -8105682451790870049, guid: 9df7a661fc7f6974ea2a9978fdc26349, type: 3}
-    Loop: {fileID: 4150540488300386508, guid: 4751aa47360372343876354e19c68fbc, type: 3}
+    Start: {fileID: 6544845156963117648, guid: dae79e2876c5a0944a5d731f76f00c24, type: 3}
+    Loop: {fileID: 7311213225735148125, guid: 7af979e32a3978243ba68eaf050c48fc, type: 3}
     Stop: {fileID: -8155155741809279801, guid: 964756f1a44fd914b9da1a4c47a8e33a, type: 3}
-    ReferenceSpeed: 0
+    ReferenceSpeed: 1.7448952
   Run:
-    Start: {fileID: -2779065341612887080, guid: 9b085f056391cc94094b25afd0db74e8, type: 3}
-    Loop: {fileID: 8430362803238232463, guid: 5aff1555fb420e048b4e05ffebab65fe, type: 3}
+    Start: {fileID: 9100695029693891758, guid: ff45e2f7feac7a14ea70de6c61d761e2, type: 3}
+    Loop: {fileID: -6940667639068230761, guid: 624de805652622e44958d3b8d48a248f, type: 3}
     Stop: {fileID: -6391507843539069141, guid: 7ee5c96c589ffbf42bdce64b05900e8f, type: 3}
-    ReferenceSpeed: 0
+    ReferenceSpeed: 3.4146514
   ForwardRight:
     Start: {fileID: 0}
-    Loop: {fileID: 7639041468987983242, guid: fda1ee9ee21f9614abaed47a24eea713, type: 3}
+    Loop: {fileID: 728319764403861561, guid: 693df34bb6cd4114b9c0150b8e29306d, type: 3}
     Stop: {fileID: 0}
-    ReferenceSpeed: 2.75
+    ReferenceSpeed: 1.7434251
   BackRight:
     Start: {fileID: 0}
-    Loop: {fileID: 2056296709285471485, guid: a585c1283bfc5e941bf37eec570b912b, type: 3}
+    Loop: {fileID: 4996483858042778754, guid: b669b214fe2686f429346d42f598b3b7, type: 3}
     Stop: {fileID: 0}
-    ReferenceSpeed: 2.75
+    ReferenceSpeed: 1.7404279
   BackLeft:
     Start: {fileID: 0}
-    Loop: {fileID: 4261307443873502783, guid: 9898a2349a90cf64d8cb8587254f5fb1, type: 3}
+    Loop: {fileID: -3382711529652376570, guid: 62bdfff76eff3a746bc1de4023928c83, type: 3}
     Stop: {fileID: 0}
-    ReferenceSpeed: 2.75
+    ReferenceSpeed: 1.7433834
   ForwardLeft:
     Start: {fileID: 0}
-    Loop: {fileID: -5755978183564870495, guid: ceb70b0a32846d34bbc5dcbbc46109c3, type: 3}
+    Loop: {fileID: 3121829670272145165, guid: 00f8ca01a93067342af4b3c269c4d705, type: 3}
     Stop: {fileID: 0}
-    ReferenceSpeed: 2.75
+    ReferenceSpeed: 1.7405024
   RunDirections:
-  - Start: {fileID: -2779065341612887080, guid: 9b085f056391cc94094b25afd0db74e8, type: 3}
-    Loop: {fileID: 8430362803238232463, guid: 5aff1555fb420e048b4e05ffebab65fe, type: 3}
+  - Start: {fileID: 9100695029693891758, guid: ff45e2f7feac7a14ea70de6c61d761e2, type: 3}
+    Loop: {fileID: -6940667639068230761, guid: 624de805652622e44958d3b8d48a248f, type: 3}
     Stop: {fileID: -6391507843539069141, guid: 7ee5c96c589ffbf42bdce64b05900e8f, type: 3}
-    ReferenceSpeed: 0
+    ReferenceSpeed: 3.4146514
   - Start: {fileID: 0}
-    Loop: {fileID: -5363996762398166980, guid: b1f0eb320902c70489990a15774cd0d6, type: 3}
+    Loop: {fileID: 716587664562325143, guid: d8031e812171f7b4d9772894358a5b17, type: 3}
     Stop: {fileID: 0}
-    ReferenceSpeed: 6.2
+    ReferenceSpeed: 4.1090546
   - Start: {fileID: 0}
-    Loop: {fileID: -2591741388257242460, guid: b198f8bebf1d22341997ec24730f0448, type: 3}
+    Loop: {fileID: -6121428689682348317, guid: 2fa000bcea573064e8e0fce3ac74eff5, type: 3}
     Stop: {fileID: 0}
-    ReferenceSpeed: 6.2
+    ReferenceSpeed: 4.290282
   - Start: {fileID: 0}
-    Loop: {fileID: -4300739355498233939, guid: 78a70bb64917b034483ccdb8697eddc1, type: 3}
+    Loop: {fileID: -5030109804797831096, guid: ceeab71b581c16b4381fce38940ce7af, type: 3}
     Stop: {fileID: 0}
-    ReferenceSpeed: 6.2
+    ReferenceSpeed: 4.3265038
   - Start: {fileID: 0}
-    Loop: {fileID: 7865694348501044223, guid: bcfe058f27dd15242b2b0a6898a48704, type: 3}
+    Loop: {fileID: -7866933010761420140, guid: a24848caf12cd9e43b366d60d534de54, type: 3}
     Stop: {fileID: 0}
-    ReferenceSpeed: 6.2
+    ReferenceSpeed: 4.3140574
   - Start: {fileID: 0}
-    Loop: {fileID: 3994332660103515879, guid: b5ac06601116b28408d3677941dcbc00, type: 3}
+    Loop: {fileID: 452853901864306164, guid: e9b240f6d862e9e4e9f68f2a9021ab2a, type: 3}
     Stop: {fileID: 0}
-    ReferenceSpeed: 6.2
+    ReferenceSpeed: 4.3132825
   - Start: {fileID: 0}
-    Loop: {fileID: -6252622589643394665, guid: 7fb10100c73dbda4bbf4e0934ab9f300, type: 3}
+    Loop: {fileID: 3997679066852668322, guid: 47b88958eda88f3449fb0b448b767d66, type: 3}
     Stop: {fileID: 0}
-    ReferenceSpeed: 6.2
+    ReferenceSpeed: 4.2553353
   - Start: {fileID: 0}
-    Loop: {fileID: -1410648317895203792, guid: e30155003234cf6439eaf71213bcaaa8, type: 3}
+    Loop: {fileID: -5692368966841001331, guid: f6cba5d1219ad9c4c907c8f95919db82, type: 3}
     Stop: {fileID: 0}
-    ReferenceSpeed: 6.2
+    ReferenceSpeed: 4.0395474
   Sprint:
-    Start: {fileID: 0}
-    Loop: {fileID: 2019560895462781194, guid: 584dcc3ec614bc34da99f5a3bb6d15fc, type: 3}
+    Start: {fileID: 9100695029693891758, guid: ff45e2f7feac7a14ea70de6c61d761e2, type: 3}
+    Loop: {fileID: -3378700184928242075, guid: 777f7dee7cc83a1418b8051bbe581ed2, type: 3}
     Stop: {fileID: -8625245406644273657, guid: 3a8d3e5ad522f824e98afb51b8ef3de8, type: 3}
-    ReferenceSpeed: 8.2
+    ReferenceSpeed: 4.234289
   LocomotionFade: 0.12
   AirRecoveryFade: 0.18
   Fades:
