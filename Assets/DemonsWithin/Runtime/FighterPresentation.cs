@@ -32,6 +32,9 @@ namespace DemonsWithin
         private LocomotionPhase locomotionPhase;
         private DuelGait locomotionGait;
         private float locomotionUntil;
+        private Vector3 lastStride;
+        private bool shortStop;
+        private float stopStart;
         private float animationTime;
         private bool pausedForImpact;
         private DuelActionAsset contactMove;
@@ -205,7 +208,39 @@ namespace DemonsWithin
 
         private void Start() => profile = fighter.Loadout != null ? fighter.Loadout.Animation : null;
 
+        private float FrameSeconds
+        {
+            get
+            {
 #if UNITY_EDITOR
+                if (manualFrame > 0f) return manualFrame;
+#endif
+                return Time.deltaTime;
+            }
+        }
+
+#if UNITY_EDITOR
+        private float manualFrame;
+        internal string ObservedLocomotion => locomotionPhase.ToString();
+        internal float ObservedSpeed => state?.Speed ?? 0f;
+        internal float BlendWeight => state?.Weight ?? 0f;
+        internal float Cycle => state?.NormalizedTime ?? 0f;
+
+        // Advance the real Animancer graph and OnAnimatorMove callbacks
+        // between headless combat steps, including the final pose pass.
+        internal void StepAnimation(float dt)
+        {
+            if (profile == null) Start();
+            manualFrame = dt;
+            try
+            {
+                Update();
+                animancer.Graph.Evaluate(dt);
+                LateUpdate();
+            }
+            finally { manualFrame = 0f; }
+        }
+
         internal void SampleFlow(float delta)
         {
             if (profile == null) Start();
@@ -368,7 +403,7 @@ namespace DemonsWithin
                     locomotion = null;
                 }
             }
-            animationTime += Time.deltaTime;
+            animationTime += FrameSeconds;
             DuelActionAsset action = fighter.CurrentAction;
             if (action != null && !(fighter.CarriedByHit && fighter.Phase == FighterPhase.Stagger &&
                 fighter.ActionFrame >= action.Length))
@@ -388,7 +423,7 @@ namespace DemonsWithin
                 currentClip != null && currentClip.averageSpeed.sqrMagnitude > .01f)
             {
                 float stride = Vector3.ProjectOnPlane(deltaPosition, Vector3.up).magnitude;
-                fighter.SampleStride(stride, Time.deltaTime);
+                fighter.SampleStride(stride, FrameSeconds);
             }
             else if (recoveryRootVersion >= 0 && recoveryRootVersion == fighter.ActionVersion)
             {
@@ -396,8 +431,25 @@ namespace DemonsWithin
                 if (state.Weight >= 1f)
                     recoveryRootVersion = -1;
             }
-            else if (locomotionPhase is LocomotionPhase.Stop or LocomotionPhase.CombatExit)
-                fighter.ApplyRecoveryRootMotion(toSimulation * deltaPosition, attackRecovery: locomotionPhase == LocomotionPhase.CombatExit);
+            else if (locomotionPhase == LocomotionPhase.Stop)
+            {
+                Vector3 step = toSimulation * deltaPosition;
+                float elapsed = animationTime - stopStart;
+                if (shortStop && elapsed < .22f)
+                {
+                    // The animated root jumps between two clip origins as the
+                    // weights change. Decelerate from the last physical step and
+                    // hand back to the authored heel plant as the blend ends.
+                    float dt = FrameSeconds;
+                    float t = Mathf.Clamp01((elapsed + dt * .5f) / .22f);
+                    var end = Vector3.ClampMagnitude(Vector3.ProjectOnPlane(step, Vector3.up), .66f * dt);
+                    if (Vector3.Dot(end, lastStride) < 0f) end = Vector3.zero;
+                    step = lastStride * (dt * (1f - t) * (1f - t)) + end * t;
+                }
+                fighter.ApplyRecoveryRootMotion(step);
+            }
+            else if (locomotionPhase == LocomotionPhase.CombatExit)
+                fighter.ApplyRecoveryRootMotion(toSimulation * deltaPosition, attackRecovery: true);
         }
 
         private void LateUpdate()
@@ -449,21 +501,27 @@ namespace DemonsWithin
                 contactMove = null;
                 contactTarget = null;
             }
-            else if (Time.deltaTime > 0f)
-                contactReach.Release(presentedAction, Time.deltaTime);
-            // Only stride loops need velocity compensation. A root stop or
-            // authored turn already contains its own foot placement. Release
-            // the prior support during braking, never on the first idle frame.
+            else if (FrameSeconds > 0f)
+                contactReach.Release(presentedAction, FrameSeconds);
+            // During a side stop the previous support may be opposite to the
+            // one in the authored clip. Transfer it before returning to idle.
             bool grounded = !fighter.IsAirborne && fighter.CurrentAction == null && !fighter.PlayingRootJump;
+            if (grounded && locomotionPhase == LocomotionPhase.Idle && state != null && state.Weight >= .99f)
+                recoveryFeet.ObserveIdle(modelPose.position.y);
             recoveryFeet.Plant(grounded && locomotionPhase is LocomotionPhase.Start or LocomotionPhase.Loop,
                 grounded && locomotionPhase is LocomotionPhase.Stop or LocomotionPhase.Turn,
-                Time.deltaTime, fighter.ActualVelocity.magnitude);
+                FrameSeconds, fighter.ActualVelocity.magnitude,
+                shortStop && locomotionPhase == LocomotionPhase.Stop ? animationTime - stopStart : -1f,
+                modelPose.position.y);
+            bool transfer = !fighter.IsAirborne && !fighter.PlayingRootJump && !fighter.BlinkHidden &&
+                (fighter.WantsMovement || fighter.Phase is FighterPhase.Guard or FighterPhase.Windup or FighterPhase.Dodge);
+            recoveryFeet.BlendRelease(transfer, FrameSeconds, fighter.transform.position);
             if (fighter.CurrentAction != null || fighter.WantsMovement || fighter.IsAirborne || fighter.PlayingRootJump)
                 recoveryFeet.Clear();
             else
                 recoveryFeet.Apply(recoveryRootVersion == fighter.ActionVersion, animationTime);
             skirtFit?.Apply(fighter.CurrentAction == null && !fighter.IsAirborne && !fighter.WantsMovement &&
-                currentClip == profile?.Idle, Time.deltaTime);
+                currentClip == profile?.Idle, FrameSeconds);
             if (vrm != null)
                 vrm.Runtime.Process();
             skirtFit?.FitBesideHands();
@@ -504,11 +562,11 @@ namespace DemonsWithin
                     contactLead = 0f;
                     restoreRate = false;
                 }
-                else if (contactLead > 0f && Time.deltaTime > 0f)
+                else if (contactLead > 0f && FrameSeconds > 0f)
                 {
                     // Ease back into the clip's original clock without rewinding.
-                    float repay = Mathf.Min(contactLead, Time.deltaTime * .42f);
-                    state.Speed = actionSpeed * (1f - repay / Time.deltaTime);
+                    float repay = Mathf.Min(contactLead, FrameSeconds * .42f);
+                    state.Speed = actionSpeed * (1f - repay / FrameSeconds);
                     contactLead -= repay;
                     restoreRate = true;
                 }
@@ -649,7 +707,7 @@ namespace DemonsWithin
                 return;
             }
             bool moving = fighter.WantsMovement && fighter.ActualVelocity.sqrMagnitude > 0.01f;
-            stalledFor = moving || !fighter.WantsMovement ? 0f : stalledFor + Time.deltaTime;
+            stalledFor = moving || !fighter.WantsMovement ? 0f : stalledFor + FrameSeconds;
             if (fighter.WantsMovement && !moving && stalledFor < .14f &&
                 locomotionPhase is LocomotionPhase.Start or LocomotionPhase.Loop)
                 return;
@@ -680,8 +738,9 @@ namespace DemonsWithin
                         fighter.Gait == DuelGait.Sprint ? 8.2f : fighter.Running ? 6.2f : 2.75f;
                     float playback = Mathf.Clamp(fighter.RequestedSpeed / reference,
                         locomotionPhase == LocomotionPhase.Start ? .9f : .35f, 1.8f);
-                    state.Speed = Mathf.MoveTowards(state.Speed, playback, 10f * Time.deltaTime);
+                    state.Speed = Mathf.MoveTowards(state.Speed, playback, 10f * FrameSeconds);
                 }
+                lastStride = fighter.ActualVelocity;
                 fighter.HasRootStop = profile.StopFor(locomotion, locomotionGait) != null;
                 return;
             }
@@ -690,7 +749,12 @@ namespace DemonsWithin
                 profile.StopFor(locomotion, locomotionGait) is AnimationClip stop)
             {
                 recoveryFeet.Clear();
-                SetLocomotion(LocomotionPhase.Stop, stop);
+                // These side stops include an entire travelling stride before
+                // braking. Enter the final step at the speed we actually had.
+                shortStop = stop.length >= .7f && (stop == profile.Left?.Stop || stop == profile.Right?.Stop);
+                float remaining = shortStop ? Mathf.Min(stop.length, .37f + .024f * Mathf.Min(6f, lastStride.magnitude)) : stop.length;
+                stopStart = animationTime;
+                SetLocomotion(LocomotionPhase.Stop, stop, shortStop ? 1f - remaining / stop.length : 0f);
                 return;
             }
 
@@ -738,8 +802,11 @@ namespace DemonsWithin
             clip = clip != null ? clip : profile.Idle;
             if (clip == null)
                 return;
-            Play(clip, profile.LocomotionFade, clip.length * normalizedTime);
-            locomotionUntil = animationTime + clip.length;
+            float fade = phase == LocomotionPhase.Stop && shortStop ?
+                Mathf.Max(.20f, profile.LocomotionFade) : profile.LocomotionFade;
+            Play(clip, fade, clip.length * normalizedTime);
+            locomotionUntil = animationTime + (phase == LocomotionPhase.Stop ?
+                clip.length * (1f - normalizedTime) : clip.length);
         }
 
         private AnimancerState Play(AnimationClip clip, float fade, float start = 0f)

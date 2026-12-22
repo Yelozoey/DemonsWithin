@@ -192,9 +192,12 @@ namespace DemonsWithin
             {
                 static string Pose(FighterPhase phase) => phase switch
                 {
-                    FighterPhase.Landing => "落地", FighterPhase.Stagger => "受击恢复", _ => "收招"
+                    FighterPhase.Landing => "落地", FighterPhase.Stagger => "受击恢复",
+                    FighterPhase.Guard => "松防", _ => "收招"
                 };
-                static string ReturnDetail(string leadIn) => leadIn switch
+                static string ReturnDetail(FighterPhase phase, string leadIn) => phase == FighterPhase.Guard
+                    ? "你常在松开防御后，停一小拍再出手。"
+                    : leadIn switch
                 {
                     nameof(DuelReturnRead.Landing.AfterHit) => "挑空得手后，你常在落地时马上再出手。",
                     nameof(DuelReturnRead.Landing.AfterDenial) => "挑空没打中，你常在落地时立刻再试。",
@@ -208,7 +211,7 @@ namespace DemonsWithin
                 else if (rhythm.ReturnLesson)
                 {
                     seen = $"{Pose(rhythm.Returns.Latest.Phase)}后抢攻 · {rhythm.Returns.Count} 次";
-                    seenDetail = ReturnDetail(rhythm.Returns.Latest.LeadIn.ToString());
+                    seenDetail = ReturnDetail(rhythm.Returns.Latest.Phase, rhythm.Returns.Latest.LeadIn.ToString());
                     if (rhythm.OnBeat)
                     {
                         decision = tactics.BeatPlanId > 0 ? "模型 · 预判侧步" : "留意抢攻";
@@ -229,7 +232,7 @@ namespace DemonsWithin
                     if (wager.pose > 0)
                     {
                         seen = $"{Pose(wager.phase)}后抢攻 · {wager.examples} 次";
-                        seenDetail = ReturnDetail(wager.leadIn);
+                        seenDetail = ReturnDetail(wager.phase, wager.leadIn);
                     }
                     else
                     {
@@ -246,6 +249,8 @@ namespace DemonsWithin
                         "no_contact" => "没等到预想中的攻击，先收招。",
                         "beaten" => "提前应对仍被命中，重新观察。",
                         "unavailable" => "错过节奏，没有出手。",
+                        "committed" when wager.scheduled > 0 && wager.applied == 0 =>
+                            "方向已定，按之前的命中节奏迈步。",
                         _ => wager.applied == 0 ? "已选好应对，等自己站稳。" : "它赌你会按原来的节奏出手。"
                     };
                     if (wager.answer > 0)
@@ -268,6 +273,12 @@ namespace DemonsWithin
                 decision = $"复现你的空连 · 第 {copied.ordinal} 段";
                 decisionDetail = "按你示范的节奏接招，也会在你收手的地方停下。";
             }
+            if (opponent.Offering)
+                (execution, executionDetail) = ("靠近试探", "先走进拳距，你后撤就停。");
+            else if (demon.Move != null && opponent.LastChoice.PlanTactic == DuelOpponent.Invitation)
+                (execution, executionDetail) = ("试探一拳", "只试一次，留意你怎么回应。");
+            else if (demon.Move != null && opponent.LastChoice.PlanTactic == DuelOpponent.Riposte)
+                (execution, executionDetail) = ("闪避反击", "完美闪避后仍在拳距内，接快拳。");
             string executionPhase = DuelUi.Format("ai.panel.execution_phase", "动作阶段 · {0}", DemonPhaseLabel());
             if (UseMatchHud)
             {

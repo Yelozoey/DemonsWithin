@@ -3,7 +3,7 @@ using System.Diagnostics;
 using System.Text;
 using System.Threading.Tasks;
 using UnityEngine;
-#if UNITY_STANDALONE_WIN || UNITY_EDITOR
+#if UNITY_STANDALONE_WIN || UNITY_EDITOR || UNITY_ANDROID || UNITY_IOS
 using System.Collections.Generic;
 using System.IO;
 using System.Net;
@@ -49,6 +49,9 @@ namespace DemonsWithin
         internal static void End()
         {
             lock (RuntimeGate) Closing = true;
+#if UNITY_ANDROID || UNITY_IOS || UNITY_EDITOR
+            lock (Gate) Monitor.PulseAll(Gate);
+#endif
 #if UNITY_EDITOR_WIN
             lock (Gate)
             {
@@ -120,7 +123,7 @@ namespace DemonsWithin
             public int temperature = 0;
         }
 
-#if UNITY_STANDALONE_WIN || UNITY_EDITOR
+#if UNITY_STANDALONE_WIN || UNITY_EDITOR || UNITY_ANDROID || UNITY_IOS
 #pragma warning disable CS0649
         [Serializable]
         private sealed class Envelope
@@ -138,6 +141,20 @@ namespace DemonsWithin
         private static readonly Queue<Action> Finishing = new();
         private static readonly Queue<Action> Archive = new();
         private static bool running;
+#if UNITY_ANDROID || UNITY_IOS || UNITY_EDITOR
+        // A native accelerator can attach its resources to the opening thread.
+        // Keep that thread asleep between decisions, until its model closes.
+        private static int deviceUsers;
+        internal static void RetainDeviceWorker()
+        {
+            lock (Gate) ++deviceUsers;
+        }
+
+        internal static void ReleaseDeviceWorker()
+        {
+            lock (Gate) --deviceUsers;
+        }
+#endif
 #if UNITY_EDITOR_WIN
         private static TcpClient connection;
         private static readonly HashSet<TaskCompletionSource<Answer>> Outstanding = new();
@@ -149,7 +166,13 @@ namespace DemonsWithin
             {
                 if (archival) Archive.Enqueue(next);
                 else Jobs.Enqueue((next, ticket));
-                if (running) return;
+                if (running)
+                {
+#if UNITY_ANDROID || UNITY_IOS || UNITY_EDITOR
+                    if (deviceUsers != 0) Monitor.PulseAll(Gate);
+#endif
+                    return;
+                }
                 running = true;
                 new Thread(Process) { Name = "Duel local decisions", IsBackground = true }.Start();
             }
@@ -162,6 +185,10 @@ namespace DemonsWithin
                 Action next;
                 lock (Gate)
                 {
+#if UNITY_ANDROID || UNITY_IOS || UNITY_EDITOR
+                    while (!Closing && deviceUsers != 0 && Jobs.Count == 0 && Finishing.Count == 0 && Archive.Count == 0)
+                        Monitor.Wait(Gate);
+#endif
                     // Never cancel a decode already in progress. Once a round
                     // closes, move its *queued* work behind all live actions.
                     // Keep each round's original order and every completion.
@@ -181,6 +208,7 @@ namespace DemonsWithin
             }
         }
 
+#if UNITY_STANDALONE_WIN || UNITY_EDITOR
         // Local, bounded, non-streaming HTTP/1.0 only. A close-delimited response
         // keeps Mono's ThreadPool and game-loop callbacks out of the critical path.
         // No remote endpoints, redirects, credentials, proxies or compression.
@@ -223,14 +251,17 @@ namespace DemonsWithin
             return result.Substring(body + 4);
         }
 #endif
+#endif
 
         internal static Ticket Send(LlmTacticsSettings settings, string instruction, string facts, string[] choices,
             bool archival = false, bool forReport = false)
         {
+            var backend = settings.MoveBackend;
             int port = settings.LocalMovePort;
-            if (port is < 1024 or > 65535 || choices == null || choices.Length < 2)
-                throw new ArgumentException("A local move decision needs a valid port and alternatives.");
+            if (backend == null || port != 0 && (port < 1024 || port > 65535) || choices == null || choices.Length < 2)
+                throw new ArgumentException("A move decision needs a local backend and alternatives.");
             var ticket = new Ticket { ForReport = forReport };
+#if UNITY_STANDALONE_WIN || UNITY_EDITOR
             var data = new Payload {
                 model = settings.model,
                 messages = new[] {
@@ -239,9 +270,10 @@ namespace DemonsWithin
                 },
                 format = new Schema { @enum = choices }
             };
-            string payload = JsonUtility.ToJson(data);
-            ticket.Bytes = Encoding.UTF8.GetByteCount(payload);
-#if UNITY_STANDALONE_WIN || UNITY_EDITOR
+            string payload = port == 0 ? null : JsonUtility.ToJson(data);
+            ticket.Bytes = payload == null ? 0 : Encoding.UTF8.GetByteCount(payload);
+#endif
+#if UNITY_STANDALONE_WIN || UNITY_EDITOR || UNITY_ANDROID || UNITY_IOS
             var completion = new TaskCompletionSource<Answer>(TaskCreationOptions.RunContinuationsAsynchronously);
             ticket.Completion = completion.Task;
 #if UNITY_EDITOR_WIN
@@ -259,7 +291,7 @@ namespace DemonsWithin
                 try
                 {
                     int queued = ticket.Age;
-                    var result = DuelNativeInference.TryRead(instruction, facts, choices);
+                    var result = backend.Select(instruction, facts, choices);
                     // Closing the native pipe is not an Ollama failure. The
                     // pending checkpoint owns all still outstanding tickets.
                     if (Closing) return;
@@ -269,12 +301,15 @@ namespace DemonsWithin
                         result.elapsedMs = ticket.Age;
                         result.responseMs = result.roundTripMs = result.elapsedMs - queued;
                     }
-                    else
+#if UNITY_STANDALONE_WIN || UNITY_EDITOR
+                    else if (port > 0)
                     {
                         result = Run(port, payload, ticket, choices);
                         result.failover = DuelNativeInference.Failure;
                         result.bytes = ticket.Bytes;
                     }
+#endif
+                    else result = new Answer { backend = backend.Name, elapsedMs = ticket.Age, error = "No device answer" };
                     if (!Closing) completion.SetResult(result);
                 }
                 catch (Exception e) { completion.TrySetResult(new Answer {

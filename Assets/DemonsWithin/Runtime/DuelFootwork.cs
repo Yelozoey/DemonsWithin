@@ -36,9 +36,14 @@ namespace DemonsWithin
         private Motion candidate, lastStride;
         private DuelGait pace, lastGait;
         private int since, first, last;
+        private float lastGap;
+        internal float GapRate { get; private set; }
         internal Motion Confirmed { get; private set; }
         internal DuelGait Gait { get; private set; }
         internal float Sustained { get; private set; }
+        internal float ConfirmedFor { get; private set; }
+        internal bool Changing => candidate != Confirmed;
+        internal bool CheckingGuard => Changing && candidate == Motion.Guard && Sustained + .0001f >= .06f;
         internal int GuardObservedAt { get; private set; }
         internal int GuardConfirmedAt { get; private set; }
 
@@ -47,7 +52,8 @@ namespace DemonsWithin
             candidate = Confirmed = lastStride = Motion.Still;
             Gait = pace = lastGait = DuelGait.Walk;
             first = last = since = GuardObservedAt = GuardConfirmedAt = 0;
-            Sustained = 0f;
+            ConfirmedFor = Sustained = 0f;
+            GapRate = lastGap = 0f;
         }
 
         internal static Motion Measure(DuelFighter actor, DuelFighter other)
@@ -68,6 +74,17 @@ namespace DemonsWithin
         internal Lead Observe(DuelFighter actor, DuelFighter other, int step, float delta, bool threat, bool opened)
         {
             Motion next = Measure(actor, other);
+            if (next is Motion.In or Motion.Out)
+            {
+                float gap = Vector3.ProjectOnPlane(actor.transform.position - other.transform.position, Vector3.up).magnitude;
+                float metresPerSecond = (gap - lastGap) / Mathf.Max(.0001f, delta);
+                // Only completed, continuous strides. A blink or a new
+                // direction cannot provide the speed for this estimate.
+                GapRate = next != candidate || Mathf.Abs(metresPerSecond) > 16f ? 0f :
+                    Mathf.Lerp(GapRate, metresPerSecond, 1f - Mathf.Exp(-delta * 22f));
+                lastGap = gap;
+            }
+            else GapRate = 0f;
             DuelGait gait = next is Motion.Still or Motion.Guard ? DuelGait.Walk : actor.Gait;
             if (next != candidate || pace != gait)
             {
@@ -82,6 +99,7 @@ namespace DemonsWithin
             bool turned = candidate == Motion.Right && Confirmed == Motion.Left ||
                 candidate == Motion.Left && Confirmed == Motion.Right;
             float settle = turned ? .10f : .18f;
+            var before = Confirmed;
             if (threat) Confirmed = Motion.Still;
             else if (Sustained + .0001f >= settle)
             {
@@ -93,6 +111,9 @@ namespace DemonsWithin
                 Confirmed = candidate;
                 Gait = pace;
             }
+            // A newly observed pose resets Sustained before it is confirmed.
+            // It must not restart the lifetime of the previous approach.
+            ConfirmedFor = before == Confirmed ? ConfirmedFor + delta : Sustained;
 
             if (opened)
             {

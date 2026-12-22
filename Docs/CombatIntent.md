@@ -128,8 +128,9 @@ R10 的换招题 89/89，防守题 175/178，画像 14/14。相对 R9 改对 10 
 
 ```powershell
 $tools = (Resolve-Path Tools/DuelLearning).Path
-$lab = 'D:/Games/DW-Polish-1216/weightlab'
-$bundle = 'D:/Games/DemonsWithin/Ollama'
+# 先设置本机脚本对战记录的根目录及推理运行目录
+$lab = Join-Path $env:DEMONS_REPLAYS 'weightlab'
+$bundle = (Resolve-Path -LiteralPath $env:DEMONS_BUNDLE).Path
 $lib = Join-Path $bundle 'lib/ollama'
 $blob = Join-Path $bundle 'models/blobs/sha256-183715c435899236895da3869489cc30ac241476b4971a20285b1a462818a5b4'
 $env:OPENBLAS_NUM_THREADS = '2'

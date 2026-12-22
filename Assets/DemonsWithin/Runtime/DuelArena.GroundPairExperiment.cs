@@ -53,7 +53,11 @@ namespace DemonsWithin
                     foreach (string mode in new[] { "repeat", "late", "blocked", "expired", "overlap", "switch" })
                         Replay(form, input, mode);
                     if (form == 0) Replay(form, input, "intercept");
-                    if (form == 0 && input == DuelAction.Quick) Replay(form, input, "below_read_time");
+                    if (form == 0 && input == DuelAction.Quick)
+                    {
+                        Replay(form, input, "read_boundary");
+                        Replay(form, input, "below_read_time");
+                    }
                 }
             }
             finally
@@ -62,7 +66,7 @@ namespace DemonsWithin
                 StartReplay(1214);
             }
             Debug.Log($"Duel QA: ground pairs {played}/{valid}, rejects {rejected}, switches {swaps}");
-            Check(played == 27 && valid == 27 && rejected == 16 && swaps == 8, "Two-move replay audit failed");
+            Check(played == 28 && valid == 28 && rejected == 16 && swaps == 8, "Two-move replay audit failed");
 
             void Replay(int form, DuelAction route, string mode)
             {
@@ -135,13 +139,14 @@ namespace DemonsWithin
                 for (int t = 0; t < 150; ++t)
                 {
                     int age = start > 0 ? combatStep - start : -1;
-                    // The original quick +1 challenge lasts only 180 ms before
-                    // interruption. Keep it as an unreadable control. Starting
-                    // one tick earlier also tests a genuine recognized threat.
+                    // Keep the original +1 (180 ms) boundary. Recognition here
+                    // depends on the sampled latency and the previous openers.
+                    // +3 (140 ms) is strictly below even a familiar tell.
                     bool challenge = !swapped && hitStopRemaining <= 0 &&
                         (mode == "overlap" && age == pair.Gap - 5 ||
                          mode == "intercept" && age == (route == DuelAction.Quick ? 0 : 1) ||
-                         mode == "below_read_time" && age == 1);
+                         mode == "read_boundary" && age == 1 ||
+                         mode == "below_read_time" && age == 3);
                     if (challenge) swapped = true;
                     if (mode == "expired" && age >= 3) opponent.Tactics.ExpirePairForCheck();
                     RunCommand(new Command { press = challenge ? DuelAction.Quick : DuelAction.None,
@@ -177,7 +182,10 @@ namespace DemonsWithin
                         opponent.ContinuationExample == pair.Second && opponent.CurrentBehavior.planId == 54 &&
                         opponent.CurrentBehavior.parentPlanId == 54 && (mode != "overlap" || swapped) &&
                         (mode != "intercept" || swapped && sawThreat && seen >= latency) &&
-                        (mode != "below_read_time" || swapped && !sawThreat && seen > 0 && seen < latency);
+                        (mode != "read_boundary" || swapped && Mathf.Abs(seen - .18f) < .001f &&
+                            latency >= .155f && sawThreat == (seen + .0001f >= latency)) &&
+                        (mode != "below_read_time" || swapped && !sawThreat && seen > 0 &&
+                            seen < .155f && seen < latency);
                     if (ok) ++played;
                     else Debug.LogWarning($"Pair fixture {label}: {start} + {pair.Gap}, got {end}, {cancelled.reason} " +
                         $"example {opponent.ContinuationExample}/{pair.Second}, plan {opponent.CurrentBehavior.planId}/" +

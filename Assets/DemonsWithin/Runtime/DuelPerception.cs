@@ -11,6 +11,19 @@ namespace DemonsWithin
         private int version = -1, serial, streak;
         private float elapsed, sinceOpener, gap, previousGap, tell;
         private bool resolved;
+        // Keep only the first landed contact of each distinct attack. A second
+        // impact can teach us to get clear, never a second sample of the opener.
+        private struct Impact
+        {
+            internal DuelActionAsset Move;
+            internal int Version, At;
+            internal float Delay;
+            internal bool Follow;
+        }
+        private readonly Impact[] recent = new Impact[8];
+        private int index, now;
+        private float dt;
+        private bool opener;
         internal float Latency { get; private set; }
         internal float Age => observed == null ? 0f : elapsed;
         internal int Repeats { get; private set; }
@@ -21,6 +34,10 @@ namespace DemonsWithin
         internal void Reset()
         {
             Timing.Reset();
+            System.Array.Clear(recent, 0, recent.Length);
+            index = now = 0;
+            dt = 0f;
+            opener = false;
             observed = previousOpener = null;
             serial = streak = Start = Repeats = 0;
             version = -1;
@@ -30,6 +47,8 @@ namespace DemonsWithin
 
         internal void Tick(DuelFighter target, DuelFighter self, int step, float dt, bool learn)
         {
+            now = step;
+            this.dt = dt;
             float footwork = target.Phase == FighterPhase.Dodge && target.ActualVelocity.sqrMagnitude >= .36f
                 ? Vector3.Dot(target.transform.forward,target.ActualVelocity.normalized) : float.NaN;
             Timing.Observe(target.Phase,target.ActionVersion,!target.IsAirborne,dt,learn,footwork);
@@ -55,7 +74,7 @@ namespace DemonsWithin
             resolved = false;
             var offset = Vector3.ProjectOnPlane(target.transform.position - self.transform.position, Vector3.up);
             float distance = offset.magnitude;
-            bool opener = target.IsGroundOpener;
+            opener = target.IsGroundOpener;
             bool familiar = learn && opener && previousOpener == attack && sinceOpener <= 5f &&
                 Mathf.Abs(distance - gap) < .62f;
             Repeats = familiar ? Mathf.Min(streak, 3) : 0;
@@ -88,7 +107,49 @@ namespace DemonsWithin
 
         internal void Contact(int attackVersion, StrikeResult result)
         {
-            if (version == attackVersion && result != StrikeResult.None) resolved = true;
+            if (version != attackVersion || result == StrikeResult.None || observed == null) return;
+            bool first = !resolved;
+            resolved = true;
+            if (result is not (StrikeResult.Hit or StrikeResult.Guarded or StrikeResult.Dodged)) return;
+            ref Impact last = ref recent[index];
+            if (last.Move != null && now > last.At && (now - last.At) * dt <= .36f &&
+                (last.Version == version || !opener))
+                last.Follow = true;
+            if (!first || observed.Space == ActionSpace.Air) return;
+            index = (index + 1) % recent.Length;
+            recent[index] = new Impact { Move = observed, Version = version, At = now, Delay = elapsed };
+        }
+
+        // Read only after the visual delay. Unknown moves use broad families,
+        // never the opponent's animation cursor, hit markers or queued attacks.
+        internal bool ReadImpact(DuelFighter player, out float lead, out bool follow)
+        {
+            lead = 0f;
+            follow = false;
+            if (!Recognized || resolved || player.ActionVersion != version || player.Move != observed) return false;
+            for (int n = 0; n < recent.Length; n++)
+            {
+                ref Impact item = ref recent[(index - n + recent.Length) % recent.Length];
+                if (item.Move != observed || item.Version == version || (now - item.At) * dt > 10f) continue;
+                follow = item.Follow;
+                lead = item.Delay - elapsed;
+                return true;
+            }
+            if (observed.IsThrust) lead = .20f - elapsed;
+            else if (observed.Action == DuelAction.Delayed) lead = .28f - elapsed;
+            else if (observed.Space == ActionSpace.GroundLaunch) lead = .18f - elapsed;
+            else if (opener && player.StyleCount == 4 && player.Loadout.Styles[0]?.Ground == observed)
+                lead = .22f - elapsed;
+            else if (opener && player.StyleCount == 4 &&
+                (player.Loadout.Styles[2]?.Ground == observed || player.Loadout.Styles[3]?.Ground == observed))
+            {
+                // Wide turning kicks are dangerous to stay beside. This is a
+                // guess from the visible family until a real contact teaches us.
+                follow = true;
+                lead = (player.Loadout.Styles[3]?.Ground == observed ? .28f : .32f) - elapsed;
+            }
+            else return false;
+            return true;
         }
 
         internal bool Incoming(DuelFighter target, float distance, out float estimatedLead)

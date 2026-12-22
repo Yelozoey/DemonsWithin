@@ -137,11 +137,21 @@ namespace DemonsWithin
                 var summary = opponent.Mirror.Snapshot();
                 void Expect(bool valid, string reason) { if (!valid) errors.Add(name + ": " + reason); }
                 Expect(summary.playerOpeners == attempts && summary.demonStarts == starts, "recording mismatch");
-                Expect(openers <= attempts && late == 0 && lateChase == 0, "extra pursuit");
+                bool probe = script is "idle" or "approach";
+                Expect(openers <= attempts + (probe ? 1 : 0) && late == 0 && lateChase == 0, "extra pursuit");
                 if (quiet)
                 {
-                    Expect(starts == 0 && player.Health == initial && requests == 0, "broke peace");
-                    Expect(chase == 0, "chased");
+                    if (probe)
+                    {
+                        Expect(starts == 1 && openers == 1 && firstD * Time.fixedDeltaTime >= 5.4f,
+                            "missing, repeated or early opening probe");
+                        Expect(chase * Time.fixedDeltaTime <= 1.8f, "lengthy pursuit");
+                    }
+                    else
+                    {
+                        Expect(starts == 0 && player.Health == initial && requests == 0, "broke peace");
+                        Expect(chase == 0, "chased");
+                    }
                     if (script == "guard") Expect(defend > 20, "no guard");
                     if (script == "circle") Expect(circle > 20, "no sidestep");
                 }

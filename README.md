@@ -1,66 +1,73 @@
-# 心魔 / Demons Within
+# 心魔 · Demons Within
 
-Unity 第三人称一对一动作对战原型，包含血月对战、训练、四个流式的地面和空中连招、动作编辑器，以及使用本地 Ollama 的心魔战术 AI。
+**如果对手学会了你最爱用的招式，你还会照原来的打法出手吗？**
 
-## 克隆后配置 Windows 开发环境
+一款 Unity 第三人称 1v1 动作对战原型。心魔观察你的起手、变招和走位，把学到的习惯带进下一次交锋。战斗中可以看到她如何判断，结算后可以回看每次选择的结果。
 
-```powershell
-git clone https://github.com/Yelozoey/DemonsWithin.git
-cd DemonsWithin
-```
+[**下载 71 秒完整实录 · 1080p / 50 fps**](https://github.com/Yelozoey/DemonsWithin/releases/download/showcase-r10/DemonsWithin-R10.mp4)　·　[视频发布页](https://github.com/Yelozoey/DemonsWithin/releases/tag/showcase-r10)　·　[本局逐招记录](Docs/Media/r10-duel.csv)　·　[开发环境](Docs/Setup.md)
 
-把以下已有授权的原件放到新电脑的「下载」。也可以放到单独的目录，通过 `-AssetsDirectory` 指定。
+[![白发玩家用旋踢起手，黑发心魔在受击后还以旋踢。点击下载完整对战](Docs/Media/duel.webp)](https://github.com/Yelozoey/DemonsWithin/releases/download/showcase-r10/DemonsWithin-R10.mp4)
 
-| 文件 | 来源 |
-| --- | --- |
-| `Lucy 1.0.unitypackage` | [Unity Asset Store](https://assetstore.unity.com/packages/3d/animations/lucy-238874) |
-| `Animancer Pro v8 8.4.0.unitypackage` | [Unity Asset Store](https://assetstore.unity.com/packages/tools/animation/animancer-pro-v8-293522) |
-| `AvatarSample_M.vrm`、`AvatarSample_B.vrm` | 保留的两份 pixiv VRoid Project 样例原件。请使用与工程对应的副本。[样例使用条款](https://vroid.pixiv.help/hc/en-us/articles/4402394424089-VRoidPreset-A-Z) · [VRM 1.0 许可字段](https://vrm.dev/licenses/1.0/) |
+*白发为脚本操作的玩家，黑发为实时决策的心魔。画面来自同一场 Unity 实机对战。演示开启强攻，双方各 600 生命，保留原伤害、硬直和命中判定。*
 
-在仓库根目录运行一个命令，首次准备需要联网并为 Unity 导入留出时间。
+## 这一局看什么
 
-```powershell
-powershell -NoProfile -ExecutionPolicy Bypass -File .\Tools\Setup-Development.ps1 -OpenUnity
-```
+| 片中时间 | 交锋 | 看右上角的「心魔研判」 |
+| --- | --- | --- |
+| 00:01 和 00:06 | 玩家两次延迟出手，心魔两次完美闪避，接拳后分别用拳势和弹踢挑空。 | 闪避和反打由本地战斗逻辑把握时间，第一拳命中才尝试挑空。 |
+| 00:23 | 玩家连续以旋踢起手。心魔挨了一脚，硬直结束后还以旋踢。 | R10 选择「重复起手，模仿」。第 40 条判断带出了第 41 条动作。 |
+| 00:31 和 00:51 | 玩家两次挑空成功，都以下砸收尾。 | 结算画像引用了这两套空连。 |
+| 00:58 | 玩家后撤，心魔跟进，靠近后用闪身拳接旋踢。 | 第 100 条选择的是跟进，靠近后由本地逻辑选择出拳。 |
+| 01:02 | 玩家仅剩 4 血，一记延迟击把心魔打到 49 血。 | 第 109 条选择模仿。第 110 条，同一招结束战斗。 |
 
-如果资源存放在其他目录，使用 `-AssetsDirectory 'D:\UnityAssetPackages'`，也可以设置 `DEMONS_ASSET_PACKAGES` 指向同一目录。两个 Unity 包按原始文件校验 SHA-256。脚本直接恢复 Unity 导入路径和 GUID，并补齐当前 Lucy 的动画导入设置，包括 XZ **Center of Mass**、循环和项目保存的单片段设置。VRM 的 `.meta` 随仓库提供。首次打开工程前先跑配置脚本，避免 Unity 对缺少依赖的场景和预制体进行保存。
+> **本局结算画像**　「你的2套空连里，2套用下砸收尾。」
 
-脚本使用现有安装，缺失时通过 Windows App Installer 的 `winget` 安装 Python 3.13、Unity Hub 或 Ollama，并通过 Hub 安装工程锁定的 **Unity 6000.6.8f1**。首次使用的 Unity 账号登录与许可证激活在 Hub 中完成。已有自定义安装路径可用 `-UnityEditor` 或 `-OllamaPath` 指定。若机器缺少 `winget`，可以先按官方说明安装所需软件，再运行同一命令。[Unity Hub 命令行](https://docs.unity.com/en-us/hub/use-hub-cli) · [Ollama for Windows](https://ollama.com/download/windows)
+### 从一条判断追到一次命中
 
-Ollama 通过本机 `127.0.0.1:11434` 提供 `qwen2.5:1.5b`。脚本检查服务和模型，需要时运行 `ollama pull qwen2.5:1.5b`。只配置工程资源时可传 `-SkipUnity -SkipOllama`，仅需要跳过某一项时单独传对应开关。项目的 LLM 策略使用 JSON Schema、3 秒超时和本地行为树兜底。[Ollama 模型页](https://ollama.com/library/qwen2.5:1.5b)
+在[记录表](Docs/Media/r10-duel.csv)里找到第 40 行事件。玩家在 **23.43 秒**开始旋踢，模型用 **148 毫秒**给出模仿建议。Unity 在 **23.74 秒**采纳，等心魔恢复行动能力后，才在 **24.58 秒**实际发招。下一条记录的 `origin` 为 `40`，`strike` 为 `Hit`。
 
-### 依赖缓存与编辑器复测
+本局共 **110** 次逐招请求，均在 1.5 秒内收到完整有效回答，耗时中位数 **129.5 ms**，P95 **205 ms**。其中 **81** 条进入当前计划，**9** 条实际触发了动作或移动。受击、新动作和距离变化都可能让已采纳的建议失效。心魔共发动 54 次攻击，包含本地反击与连段。
 
-如果 UniVRM 或 YooAsset 的 Git 下载受阻，另有一份可信且锁定版本相同的本机工程，可在**新克隆首次打开前**运行 `./Tools/Stage-DuelGitPackages.ps1 -SourceProject "旧工程根目录"`。脚本对照两份锁文件的版本和提交号，检查缓存包的名称和版本，再将三份包复制到新工程的 Packages。缓存内容来自本机，未经远端逐文件验证。只用于本地复现，保留原仓库的 Git 依赖，勿提交嵌入的包或本地锁文件变化。其他 Unity 注册表包仍可能需要网络。
+<details>
+<summary>如何读逐招记录</summary>
 
-[训练与血月场景批量复测、交互复盘及模型对照](Tools/DuelTelemetry.md) · [一页面试案例](Docs/DuelCase.md)
+每行对应一次观察。时间取自录像中首次记录该战斗步的画面，单位为秒，与渲染帧可能相差一帧。
 
-### 给 Agent 的执行入口
+- `video_s`、`actor` 和 `event` 记录何时看到了谁的什么动作。该动作的结果见 `strike` 和 `damage`。
+- `reply` 和 `elapsed_ms` 是这次观察获得的模型回答与耗时。模型回答可能在动作起手后才到达。
+- `applied_s` 表示进入计划的时间，`used_s` 和 `tactic_used` 表示实际执行的时间与策略。空白表示未到达该阶段。
+- `origin` 的数字指向发起当前动作的模型判断编号。另标出两种本地动作，`perfect_reply` 为完美闪避后反击，`riposte_launch` 为反击命中后尝试挑空。其他空白项不作来源推断。
 
-> 当前目录是刚克隆的 DemonsWithin。请按本 README 运行 `Tools/Setup-Development.ps1 -OpenUnity`，优先使用「下载」或我提供的素材目录。遇到缺文件或 Unity 激活时，请告诉我具体缺哪个文件或需要哪一步。等待 Unity 完成首轮导入，确认 Console 没有编译错误，打开 `Assets/DemonsWithin/Scenes/MainMenu.unity`，检查训练和血月对战入口，再确认 `http://127.0.0.1:11434/api/tags` 列出 `qwen2.5:1.5b`。
+</details>
 
-## 工程入口
+## 战斗与 AI 的分工
 
-| 功能 | 入口 |
-| --- | --- |
-| 主菜单与加载界面 | `Assets/DemonsWithin/Scenes/MainMenu.unity` |
-| 训练 | `Assets/DemonsWithin/Scenes/TrainingArena.unity` |
-| 血月对战 | `Assets/DemonsWithin/Scenes/OlympianSkyArenaDuskPolished.unity` |
-| 旧庭院对战 | `Assets/DemonsWithin/Scenes/PhaseOneArena.unity` |
-| 连招和动作编辑器 | Unity 菜单中的「心魔／战斗工具」，参见 [战斗操作与编辑器](Docs/CombatAuthoring.md) |
-| Web 构建和网关 | Unity Hub 安装 WebGL Build Support。构建入口见 [DuelWebBuild.cs](Assets/DemonsWithin/Editor/DuelWebBuild.cs)，内网启动脚本见 [Start-DemonsWeb.ps1](Tools/Web/Start-DemonsWeb.ps1)。 |
+| 问题 | 做法 | 代码入口 |
+| --- | --- | --- |
+| 怎么知道玩家喜欢哪一招？ | 记录已经发生的起手、接触结果、出招间隔和走位。把观察结果交给模仿与节奏判断。 | [DuelMirror](Assets/DemonsWithin/Runtime/DuelMirror.cs) · [DuelCadence](Assets/DemonsWithin/Runtime/DuelCadence.cs) · [DuelPerception](Assets/DemonsWithin/Runtime/DuelPerception.cs) |
+| 模型如何参与一场实时战斗？ | 将局势压缩成观察和候选战术，本机异步推理。Unity 把短回答映射回具体意图，执行前复查时机、威胁与距离。 | [候选生成](Assets/DemonsWithin/Runtime/LlmTacticsPlanner.MoveChoices.cs) · [推理后端](Assets/DemonsWithin/Runtime/DuelMoveBackend.cs) · [计划更新](Assets/DemonsWithin/Runtime/LlmTacticsPlanner.Moves.cs) |
+| 怎样追击、转身和反打？ | 行为树在可用动作中选择。虚拟摇杆连续控制方向和力度，战斗角色处理取消窗口、空连和落地，表现层衔接动作。 | [DuelOpponent](Assets/DemonsWithin/Runtime/DuelOpponent.cs) · [攻防时机](Assets/DemonsWithin/Runtime/DuelOpponent.Initiative.cs) · [DuelStickDriver](Assets/DemonsWithin/Runtime/DuelStickDriver.cs) · [DuelFighter](Assets/DemonsWithin/Runtime/DuelFighter.cs) · [FighterPresentation](Assets/DemonsWithin/Runtime/FighterPresentation.cs) |
+| 如何复盘一次判断？ | 对照模型建议、计划编号、实际起手和命中。录像支持拖动时间轴和双视角查看。 | [DuelMoveReport](Assets/DemonsWithin/Runtime/DuelMoveReport.cs) · [录像回放](Tools/DuelReplay.md) · [闪避统计](Tools/duel_evasion_review.py) |
 
-工程内可版本化的场景、烘焙光照、渲染配置、预制体、HUD、动画与战斗配置随 Git 同步。四份授权原件、Ollama 程序、LLM 权重、Unity 缓存、对局数据库、内测口令和热更新签名私钥从本机准备。热更新和遥测在另一台电脑上按需生成本机配置。[Unity Asset Store EULA](https://unity.com/legal/as-terms)
+## R10 的训练与验证
 
-Web 界面内置的 `DuelWebFont` 由 Noto Sans SC 转为静态常规字重并重新命名。[字体来源](https://github.com/google/fonts/tree/main/ofl/notosanssc) · [SIL OFL 1.1](Docs/Licenses/NotoSansSC-OFL.txt)
+本片使用 **Qwen2.5-1.5B Instruct Q4_K_M + R10**，通过 **llama.cpp / Vulkan** 在本机运行。局内学习更新的是这场对战的记忆。权重训练在局外进行，使用对战记录和反例，调整最后一层前馈网络下投影的低秩增量，保留原始模型供对照和回退。
 
-- [长期开发路线图与一周交付计划](Docs/Roadmap.md)
-- [游戏内对局回放、时间轴与双视角](Tools/DuelReplay.md)
-- [本局模仿、滑步跟随和出招节奏](Docs/OpponentAdaptation.md#本局模仿) · [72 局对照](Tools/DuelTelemetry.md#单局模仿对照)
-- [跨局记忆与换招](Docs/OpponentAdaptation.md#跨局记忆) · 主菜单「设置」可选择三份本地档案，默认只在本局学习
-- [实时模型融合](Docs/LlmTactics.md#实时风格融合) · [三模式实战对照](Tools/DuelTelemetry.md#实时模型融合对照)
-- [开发文档](Docs/Development.md)
-- [开发经验](Docs/DevelopmentLessons.md)
-- [LLM 策略配置](Docs/LlmTactics.md)
-- [热更新构建与发布](Tools/HotUpdate/README.md)
-- [对局数据服务器与面板](Tools/DuelTelemetry.md)
+固定相同的 696 条战斗观察和 14 条画像题，比较模型选择是否符合预设答案。R10 在这组题上多答对 262 条，推理耗时略有增加。
+
+| 同题对照 | 符合预设 | 推理进程 P95 |
+| --- | ---: | ---: |
+| 原始模型 | 445 / 710 | 110.07 ms |
+| R10 | 707 / 710 | 115.95 ms |
+
+同题对照只测候选选择，实录耗时还包括请求排队与通信。两组数据采用不同计时范围，均不能推导真人胜率。
+
+[训练代码](Tools/DuelLearning/fit_risk.py) · [训练记录](Training/DuelEcho/DuelEcho-1217-R10.fit.json) · [验证数据](Training/DuelEcho/DuelEcho-1217-R10.validation.json) · [中间协议与实战对照](Docs/CombatIntent.md)
+
+## 继续浏览
+
+- **动作系统**　[四种流式](Docs/StyleRoles.md) · [动作与连招编辑器](Docs/CombatAuthoring.md) · [流式特效](Docs/StyleEffects.md)
+- **心魔行为**　[虚拟摇杆](Docs/AnalogFootwork.md) · [预测与闪避](Docs/AdaptiveEvasion.md) · [行为镜像](Docs/BehaviorMirror.md)
+- **运行工程**　[Windows 配置与场景入口](Docs/Setup.md) · [开发文档](Docs/Development.md)
+
+工程使用 Unity **6000.6.8f1**、C# 和 Animancer。仓库提供项目代码、配置、测试和筛选后的实测记录。Lucy、Animancer Pro、VRM 原件以及本地推理程序和模型权重需另行准备。配置脚本可接入 Ollama 基础模型，复现本片还需 R10 适配器与对应推理环境。

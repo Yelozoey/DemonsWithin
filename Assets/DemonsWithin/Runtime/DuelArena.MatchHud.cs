@@ -551,14 +551,14 @@ namespace DemonsWithin
                         lastAnswerId=tactics.LastSeenId;
                         lastRead=count;
                         status.text=count>0 ? $"研判中  ·  第 {lastAnswerId+1} 招" :
-                            row!=null ? $"第 {row.id} 招  ·  {row.answer.elapsedMs} ms" : "观察中  ·  等你出手";
+                            row!=null ? $"第 {row.id} 招  ·  {row.answer.elapsedMs} ms" : "观察中  ·  留意距离";
                     }
                 }
                 else if(digit!=lastRead || waiting || unavailable || observing)
                 {
                     status.text=!bot.IsLlmMode?"本地决策":tactics.HasSettingsError?"模型不可用 · 本地决策":
                         unavailable ? waiting?"正在重试 · 本地应对":tactics.LastServiceIssue+" · 本地应对":
-                        observing ? "对峙  ·  等你出手" :
+                        observing ? "对峙  ·  观察步法" :
                         tactics.WarmingUp?"正在预热":waiting?"模型正在选招":$"下轮观察   {digit*.1f:0.0} s";
                     lastRead=waiting||unavailable||observing?-1:digit;
                 }
@@ -596,9 +596,33 @@ namespace DemonsWithin
                     basis=row.selection.evidence;
                     decision=row.selection.reply;
                     string state=row.usedAt>0 ? "已执行" : row.appliedAt>0 ?
-                        row.verdict==null ? row.interruption==null ? "已采纳" : "暂缓" : "已接替" :
+                        row.verdict==null ? row.interruption==null ? "已采纳" : "暂缓" : "已结束" :
                         string.IsNullOrEmpty(row.verdict) ? "待判断" : "未采纳";
-                    reason=$"{(row.player?"你":"心魔")} · {row.action}  /  {state}";
+                    string who=row.spacingOf>0 ? "复判" : row.player ? "你" : "心魔";
+                    reason=$"{who} · {row.action}  /  {state}";
+                    if (row.travel is { } route && planner.ActivePlanId==row.id)
+                    {
+                        if (planner.PauseReason!=null || !string.IsNullOrEmpty(route.wait))
+                            reason="暂缓 · "+DuelMoveReport.Row.Translate(planner.PauseReason ?? route.wait);
+                        else if (route.lastInput==arena.combatStep && route.lastStep<arena.combatStep &&
+                            route.setupSeconds>0 && !arena.demon.WantsMovement && arena.demon.CanAct)
+                        {
+                            action="收步观察";
+                            effect=$"停步 {route.setupSeconds:F2} 秒";
+                        }
+                        else if (route.movedSteps>0 && route.lastStep==arena.combatStep &&
+                            arena.demon.WantsMovement && arena.demon.CanAct && !arena.demon.IsAirborne)
+                        {
+                            action=route.Caption;
+                            effect=$"实移 {route.path:F1} 米 · {route.moved:F1} 秒";
+                        }
+                    }
+                    else if (row.selection.tactic==DuelApproach.Blink && row.usedAt==0)
+                    {
+                        if (row.verdict!=null) reason=DuelMoveReport.Row.Translate(row.verdict);
+                        else if (!string.IsNullOrEmpty(row.entryWait))
+                            reason="暂缓 · "+DuelMoveReport.Row.Translate(row.entryWait);
+                    }
                     if (row.usedAt>0 && arena.combatStep-row.usedAt<36 &&
                         row.used is LlmTacticsPlanner.CoverString or LlmTacticsPlanner.LeaveString)
                     {

@@ -17,6 +17,7 @@ namespace DemonsWithin
             if (lucyPanel != null && lucyPanel.IsOpen)
                 lucyPanel.Toggle();
 
+            ClearStick(recordRelease: true);
             paused = true;
             effects?.Sound?.Select();
             leavingPause = false;
@@ -72,10 +73,8 @@ namespace DemonsWithin
 
         private void ReadHeldInputs()
         {
-            movement = input["Move"].ReadValue<Vector2>();
-            guard = !cameraSettingsOpen && !player.IsAirborne && input["Guard"].IsPressed();
-            sprintHeld = (input.FindAction("Sprint") ?? input.FindAction("Run"))?.IsPressed() == true;
-            walkHeld = input.FindAction("Walk")?.IsPressed() == true;
+            ReadStick();
+            guard = !lostFocus && !appPaused && !cameraSettingsOpen && !player.IsAirborne && input["Guard"].IsPressed();
         }
 
         private void DrawPauseMenu()

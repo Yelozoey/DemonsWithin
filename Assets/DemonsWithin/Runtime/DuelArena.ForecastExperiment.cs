@@ -20,7 +20,7 @@ namespace DemonsWithin
             int air = source.Air.Example(example.Asset);
             int version = source.Cadence.Revision;
             Check(example.Matches >= 3 && (mode == "interval" || air > 0) && source.Cadence.Forecast,
-                "Missing demonstrations for " + mode);
+                $"Missing demonstrations for {mode}: starts={example.Matches}, air={air}, streak={source.Cadence.Streak}, forecast={source.Cadence.Forecast}");
             Strategy Make(int id, string name) => new()
             {
                 Id = id, Window = id, Goal = "read_style", Names = new[] { name },

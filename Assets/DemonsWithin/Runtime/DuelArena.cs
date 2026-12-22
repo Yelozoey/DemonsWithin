@@ -114,6 +114,7 @@ namespace DemonsWithin
 
         private void OnDisable()
         {
+            ClearStick();
             comparisonHud?.Visible(false);
             SaveStyle();
             SaveFilm();
@@ -283,7 +284,10 @@ namespace DemonsWithin
                 ToggleLucyLibrary();
             }
             if (lucyPanel != null && lucyPanel.IsOpen)
+            {
+                if (usingAnalog) ClearStick(recordRelease: true);
                 return;
+            }
             if (lucyDemo)
             {
                 movement = input["Move"].ReadValue<Vector2>();
@@ -419,14 +423,14 @@ namespace DemonsWithin
 
         private void RecordActionChange(InputAction.CallbackContext context)
         {
-            if (IsSpectating || paused || pauseInputFrame == Time.frameCount)
+            if (IsSpectating || paused || lostFocus || appPaused || pauseInputFrame == Time.frameCount)
                 return;
             if (context.performed && context.action.name == "Quick")
             {
                 quickPress = DuelAction.Quick;
                 if (input.FindAction("ComboBranchModifier")?.IsPressed() == true)
                 {
-                    float side = input["Move"].ReadValue<Vector2>().x;
+                    float side = usingAnalog ? movement.x : input["Move"].ReadValue<Vector2>().x;
                     quickPress = side < -.25f ? DuelAction.BranchLeft :
                         side > .25f ? DuelAction.BranchRight : DuelAction.Branch;
                 }
@@ -435,6 +439,7 @@ namespace DemonsWithin
                 (!context.performed && !context.canceled))
                 return;
             string action = context.action.name;
+            if (usingAnalog && action is "Move" or "Sprint" or "Walk" or "Run") return;
             if (action is "Look" or "Lock" or "Reset" or "ReleaseCursor" or "Details" or "Adaptation" or "ExportDuel" or "LucyLibrary" or "CameraSettings" or "ToggleHud" ||
                 cameraSettingsOpen && action is not ("Move" or "Sprint" or "Run" or "Walk"))
                 return;
@@ -628,6 +633,7 @@ namespace DemonsWithin
                 demonBeforeAction = demon.ActionVersion;
                 demonConsumed = StepBot(demon, player, intent, delta);
             }
+            if (!IsSpectating) opponent.MeasureTravel(player, intent, combatStep, delta);
             var behavior = opponent.RecordStep(intent, demonBeforeAction, demonConsumed, combatStep, out var selection);
             if (demon.ActionVersion != demonBeforeAction &&
                 ((demon.Move != null && !opponent.SamePairOpener && opponent.LastLesson.Asset == demon.Move &&
@@ -718,7 +724,7 @@ namespace DemonsWithin
             opponent.Perception.Contact(player.ActionVersion, playerStrike);
             if (!IsSpectating) opponent.ObservePressure(player, combatStep, delta, playerStrike, demonStrike);
             if (!IsSpectating) opponent.SequenceContact(combatStep, playerStrike, demonStrike);
-            recording.Mirror?.Cadence.Contact(player.ActionVersion, playerStrike);
+            opponent.RecordOpening(player, playerStrike);
             recording.Mirror?.Cadence.AnswerContact(demon.ActionVersion, demonStrike);
             recording.Mirror?.Air.Contact(player.ActionVersion, playerStrike);
             recording.Mirror?.Sequences.Contact(player.ActionVersion, playerStrike);
@@ -766,10 +772,15 @@ namespace DemonsWithin
                 observation.Close(combatStep, demonStrike);
             else if (demonVersion != demon.ActionVersion || Finished)
                 observation.Close(combatStep, StrikeResult.None, interrupted: true);
+            if (!IsSpectating)
+                opponent.Tactics.AfterMovement(combatStep, delta, demonVersion != demonBeforeAction && demonMove != null,
+                    playerStrike == StrikeResult.Hit, otherHpBefore - demon.Health, opponent.Thumb);
             opponent.ObserveTacticalStep(player, combatStep, delta);
             if (!IsSpectating) opponent.Tactics.FinishMoveStep(combatStep,
                 playerStrikeVersion, playerStrike, otherHpBefore - demon.Health, player.ActionVersion,
                 demonVersion, demonStrike, hpBefore - player.Health, demon.ActionVersion);
+            if (!IsSpectating && playerStrike == StrikeResult.Guarded && demon.Phase == FighterPhase.Guard)
+                opponent.Tactics.RememberBlock(combatStep, demon.ActionVersion, playerStrikeVersion, delta);
             if (decision != null)
                 recording.Trace(decision, player, demon, demonConsumed, delta);
             if (IsSpectating)
@@ -807,6 +818,13 @@ namespace DemonsWithin
 
         private static bool StepBot(DuelFighter fighter, DuelFighter target, OpponentIntent intent, float delta)
         {
+            // Player-controlled blink supports a free dash. A bot must still
+            // have a legal target when the motor starts, after either actor moved.
+            if (intent.Action == DuelAction.BlinkStrike && !fighter.CanBlinkAt(target))
+            {
+                fighter.Step(target, Vector2.zero, DuelAction.None, false, delta);
+                return false;
+            }
             if (intent.IsAttack && intent.StyleIndex >= 0)
                 fighter.SelectStyle(intent.StyleIndex);
             return fighter.Step(target, intent.Movement, intent.Action, intent.Guard, delta, gait: intent.Gait,
@@ -834,6 +852,7 @@ namespace DemonsWithin
         public void ResetDuel()
         {
             if (filmPath != null) return;
+            ClearStick();
             SaveFilm();
 #if UNITY_WEBGL && !UNITY_EDITOR
             RecordUnfinishedRound("reset");
@@ -1167,6 +1186,7 @@ namespace DemonsWithin
             }
             if (!hideHud && !UseMatchHud)
                 DrawFightHud();
+            if (!hideHud && !paused && !Finished && !IsSpectating) touchStick.Draw();
             if (paused)
                 DrawPauseMenu();
         }

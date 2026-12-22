@@ -13,11 +13,11 @@ namespace DemonsWithin
         {
             internal FighterPhase Phase;
             internal Landing LeadIn;
-            internal int At, Ready, Start, Version;
+            internal int At, Ready, Start, Version, DelayToImpact;
             internal DuelActionAsset Clip;
             internal float Gap;
             internal int Offset => Start - At;
-            internal string Origin => LeadIn switch
+            internal string Origin => Phase == FighterPhase.Guard ? "guard release" : LeadIn switch
             {
                 Landing.AfterHit => "landing after launch hit",
                 Landing.AfterDenial => "landing after failed launch",
@@ -31,12 +31,16 @@ namespace DemonsWithin
             internal int Count;
         }
 
-        private readonly Pair[] groups = new Pair[5];
+        // Separate evidence for a release after a sustained guard. Entering
+        // Guard is not by itself a sign that an attack is coming.
+        internal const float NoticeSeconds = .12f;
+        private readonly Pair[] groups = new Pair[6];
+        private float heldGuard;
         private Landing nextLanding;
         private int launchContact;
         private Cue current, pending;
         private FighterPhase previous;
-        private int tick, soon, stale, expires, landingTolerance;
+        private int tick, soon, stale, expires, landingTolerance, guardNotice;
         private bool consumed;
         internal int Due { get; private set; }
         internal Cue Earlier { get; private set; }
@@ -52,6 +56,7 @@ namespace DemonsWithin
             Array.Clear(groups, 0, groups.Length);
             previous = FighterPhase.Ready;
             nextLanding = Landing.Free;
+            heldGuard = 0f;
             launchContact = 0;
             current = pending = Earlier = Latest = default;
             consumed = false;
@@ -60,7 +65,8 @@ namespace DemonsWithin
 
         private static int Index(FighterPhase phase, Landing leadIn) => phase switch
         {
-            FighterPhase.Landing => (int)leadIn, FighterPhase.Recovery => 3, FighterPhase.Stagger => 4, _ => -1
+            FighterPhase.Landing => (int)leadIn, FighterPhase.Recovery => 3, FighterPhase.Stagger => 4,
+            FighterPhase.Guard => 5, _ => -1
         };
 
         // A whiff often leaves a very different gap and recovery. Only a
@@ -76,21 +82,27 @@ namespace DemonsWithin
         // of the pose from previously observed durations and can miss an early cancel.
         internal void Pose(int step, float delta, FighterPhase phase, bool grounded, float gap)
         {
+            if (step != tick + 1) heldGuard = 0f;
             tick = step;
             // Use the fixed clock consistently. 0.01999999 s must not grant
             // an eleventh tick to a 200 ms eligibility window.
             soon = Mathf.Max(1,Mathf.RoundToInt(.20f / delta));
             landingTolerance = Mathf.Max(1,Mathf.RoundToInt(.12f / delta));
+            guardNotice = Mathf.Max(1, Mathf.RoundToInt(NoticeSeconds / delta));
             stale = Mathf.CeilToInt(10f / delta);
             expires = Mathf.CeilToInt(1.35f / delta);
             bool changed = phase != previous;
+            bool released = grounded && phase == FighterPhase.Ready &&
+                previous == FighterPhase.Guard && heldGuard + .0001f >= .24f;
+            heldGuard = grounded && phase == FighterPhase.Guard ? heldGuard + delta : 0f;
             previous = phase;
             Landing leadIn = phase == FighterPhase.Landing && tick - launchContact <= stale
                 ? nextLanding : Landing.Free;
             if (grounded && phase is FighterPhase.Landing or FighterPhase.Ready or FighterPhase.Guard
                     or FighterPhase.Stagger or FighterPhase.Broken or FighterPhase.Down)
                 nextLanding = Landing.Free;
-            int index = Index(phase, leadIn);
+            var origin = released ? FighterPhase.Guard : phase;
+            int index = phase == FighterPhase.Guard ? -1 : Index(origin, leadIn);
             if (current.At > 0)
             {
                 if (grounded && phase is FighterPhase.Ready or FighterPhase.Guard && current.Ready == 0)
@@ -98,12 +110,13 @@ namespace DemonsWithin
                 if (step - current.At > expires || current.Ready > 0 && step - current.Ready > soon)
                     Discard(current.Ready > 0);
                 else if (!grounded || phase is FighterPhase.Down or FighterPhase.Broken ||
-                    changed && index >= 0 && phase != current.Phase)
-                    Discard(false);
+                    current.Phase == FighterPhase.Guard && phase != FighterPhase.Ready ||
+                    changed && index >= 0 && origin != current.Phase)
+                    Discard(current.Phase == FighterPhase.Guard && phase == FighterPhase.Guard);
             }
             if (pending.At != 0 && step - pending.Start > expires) pending = default;
             if (!grounded || !changed || index < 0 || gap > 2.45f || step <= 0) return;
-            current = new Cue { At = step, Phase = phase, LeadIn = leadIn };
+            current = new Cue { At = step, Phase = origin, LeadIn = leadIn, Ready = released ? step : 0 };
             consumed = false;
             Due = 0;
             Pair samples = groups[index];
@@ -123,7 +136,10 @@ namespace DemonsWithin
         {
             pending = default;
             if (current.At == 0) return;
+            // A release faster than our observation window can never be
+            // predicted on the next exchange. It breaks this specific read.
             if (clip == null || gap > 2.35f || current.Ready == 0 ||
+                current.Phase == FighterPhase.Guard && step - current.At <= guardNotice ||
                 step < current.Ready || step - current.Ready > soon || step - current.At < 3)
             {
                 Discard(true);
@@ -137,11 +153,19 @@ namespace DemonsWithin
             Discard(false);
         }
 
-        internal void Contact(int version, StrikeResult result)
+        internal void Contact(int version, StrikeResult result, int contactStep = 0)
         {
             if (pending.At == 0 || pending.Version != version || result == StrikeResult.None) return;
             Cue vote = pending;
             pending = default;
+            if (vote.Phase == FighterPhase.Guard && result == StrikeResult.Miss)
+            {
+                Forget(vote);
+                return;
+            }
+            // A contact is settled on the combat clock even when observations
+            // were skipped (for example during an airborne follow-up).
+            vote.DelayToImpact = Mathf.Max(0, (contactStep > 0 ? contactStep : tick) - vote.Start);
             ref Pair samples = ref groups[Index(vote.Phase, vote.LeadIn)];
             Cue last = samples.B;
             // A step back into range after landing can add a few ticks. Both

@@ -21,7 +21,7 @@ namespace DemonsWithin
         private DuelBehaviorExecution occurred;
         private int lastMoveId;
         internal bool PerMove => active && !sharedSpectatorModel && !spectatorThinking &&
-            spectatorRequests == null && settings?.LocalMovePort > 0 && settingsError == null;
+            spectatorRequests == null && settings?.MoveBackend != null && settingsError == null;
         internal DuelMoveReport.Row LastReading => moveReport?.Last;
         internal int PendingMoves => moveReport == null ? 0 : moveReport.moves.Count - moveReport.Seen;
         internal int MoveAge => moveReport?.Age ?? 0;
@@ -109,6 +109,7 @@ namespace DemonsWithin
                 var names = Array.ConvertAll(options, c => c.reply);
                 var row = new DuelMoveReport.Row {
                     id = ++lastMoveId, step = start.Step, actorVersion = start.Version, action = start.Action,
+                    spacingOf = start.SpacingOf, observedMs = start.ObservedMs, motion = start.Motion,
                     attack = start.Attack, player = start.Player, asset = start.Clip, segment = start.Segment,
                     fromStep = look.First, observation = input, options = options, pairBreak = pairBreak, priorBreak = priorBreak,
                     counterProof = counterProof,
@@ -122,7 +123,8 @@ namespace DemonsWithin
                 measuring = row;
                 requestedWindow = window;
                 Log("request", start.Step, row.id, window.number, offers: names, context: input,
-                    basis: start.Player ? "player_move" : "demon_move", evidence: new[] { start.Step });
+                    basis: row.spacingOf > 0 ? "spacing" : start.Player ? "player_move" : "demon_move",
+                    evidence: row.spacingOf > 0 ? new[] { row.spacingOf, row.step } : new[] { start.Step });
                 measuring = null;
                 requestedWindow = null;
                 Status = "Thinking";
@@ -160,6 +162,8 @@ namespace DemonsWithin
         {
             var row = turn.Row;
             var sample = turn.Evidence;
+            row.reviewedAt = step;
+            row.reviewCm = Mathf.RoundToInt(windows.Distance * 100f);
             var answer = row.answer;
             var choice = row.selection;
             int latency = answer.elapsedMs;
@@ -195,6 +199,37 @@ namespace DemonsWithin
                 player.Health <= 0 || demon.Health <= 0)
             {
                 Decline("Player disengaged", "已收手");
+                return;
+            }
+
+            if (choice.tactic == DuelApproach.Draw && moveReport.History.LastAttackStep == spacing.drewAgainst)
+            {
+                Decline("already_feinted", "本次交锋已试探");
+                return;
+            }
+            if (row.spacingOf > 0 && !SpacingCurrent(row, player, demon, turn.CombatTime))
+            {
+                Decline("spacing_changed", "收招后的走位已变化");
+                return;
+            }
+
+            // Reject an impossible arrival before it can replace a still
+            // useful answer. Threats remain the perception layer's decision.
+            if (choice.tactic == DuelApproach.Blink &&
+                (player.Phase == FighterPhase.Guard || !demon.CanBlinkAt(player)))
+            {
+                Decline("entry_blink", player.Phase == FighterPhase.Guard ? "对方已架防" : "已错过闪身距离或冷却未结束");
+                return;
+            }
+            if (choice.tactic == DuelApproach.Blink && !demon.CanIntercept(player))
+            {
+                Decline("entry_escaping", "按当前速度，闪身后够不到");
+                return;
+            }
+            if (DuelApproach.Locomotion(choice.tactic) && choice.goal == MoveGoal &&
+                (player.IsAirborne || demon.IsAirborne || !DuelApproach.Fits(choice.tactic, windows.Distance)))
+            {
+                Decline("entry_changed", "走位条件已变化");
                 return;
             }
 

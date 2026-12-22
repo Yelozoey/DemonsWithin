@@ -52,6 +52,37 @@ namespace DemonsWithin
             return distance >= blink.MinRange && distance <= blink.MaxRange + rangeLead;
         }
 
+        // Tactical feasibility only. Never change the manual move or its
+        // hit test to make a prediction come true.
+        internal bool CanIntercept(DuelFighter target) =>
+            CanBlinkAt(target) && target.Phase != FighterPhase.Guard &&
+            BlinkSeparation(target) <= GetMove(DuelAction.BlinkStrike).Reach;
+
+        // Use only completed ground motion. During the blink the target is
+        // reacquired at arrival, then free to move until the first hit frame.
+        internal float BlinkSeparation(DuelFighter target)
+        {
+            Vector3 drift = target.ObservedWalk;
+            // Respond promptly to acceleration. A brief dip between footfalls
+            // must not make a sprinting target look stationary.
+            if (drift.sqrMagnitude > .01f && target.ActualVelocity.sqrMagnitude > drift.sqrMagnitude)
+                drift = Vector3.Lerp(drift, target.ActualVelocity, .80f);
+            return BlinkSeparation(target, drift);
+        }
+
+        internal float BlinkSeparation(DuelFighter target, Vector3 drift)
+        {
+            var move = GetMove(DuelAction.BlinkStrike);
+            if (move == null || move.Blink == null || move.Rate <= 0f) return float.PositiveInfinity;
+            var blink = move.Blink;
+            float stop = BlinkStopDistance(target, blink);
+            float arrive = blink.Window(move).y / (float)move.Rate;
+            float contact = (float)move.HitStart / move.Rate;
+            Vector3 atPortal = Planar(target.transform.position - transform.position) + drift * arrive;
+            float before = Mathf.Max(stop, atPortal.magnitude - (blink.MaxRange - stop));
+            return (atPortal.normalized * before + drift * Mathf.Max(0f, contact - arrive)).magnitude;
+        }
+
         private bool ValidBlinkTarget(DuelFighter target) => target != null && !target.IsAirborne &&
             target.Phase != FighterPhase.Down &&
             Mathf.Abs(target.transform.position.y - transform.position.y) <= BlinkHeightTolerance;

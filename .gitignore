@@ -41,3 +41,21 @@ __pycache__/
 *.pfx
 *.sqlite
 *.sqlite3
+
+# Private inputs, local capture media and per-machine settings
+/Training/**/raw/
+/Training/**/checkpoints/
+/Training/**/*.jsonl
+/Training/**/*.safetensors.index.json
+/Training/**/*.pt
+/Training/**/*.ckpt
+/Training/**/*.bin
+*.p12
+*.keystore
+*.jks
+*.key
+/Captures/
+/*.mp4
+/*.mkv
+/*.dwm
+/Tools/**/.venv/

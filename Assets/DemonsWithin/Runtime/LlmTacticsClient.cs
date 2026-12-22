@@ -29,6 +29,18 @@ namespace DemonsWithin
         // Only the Windows launcher or an opted-in local Editor session. Custom servers, WebGL
         // and spectator matches keep their own transport and schema.
         internal int LocalMovePort { get; private set; }
+        private IDuelMoveBackend device;
+        internal bool OnDevice { get; private set; }
+        internal IDuelMoveBackend MoveBackend => device ?? (LocalMovePort > 0 ? DuelDesktopBackend.Instance : null);
+#if UNITY_ANDROID || UNITY_IOS || UNITY_EDITOR
+        internal void UseDevice(DuelDeviceBackend value)
+        {
+            OnDevice = true;
+            LocalMovePort = 0;
+            prewarmOllama = false;
+            device = value;
+        }
+#endif
 #if UNITY_EDITOR_WIN
         internal DuelEditorInference LocalTrial { get; private set; }
 
@@ -55,8 +67,10 @@ namespace DemonsWithin
 
         internal bool UsesWebGateway => Application.platform == RuntimePlatform.WebGLPlayer;
         internal bool Thinking { get; private set; }
-        internal static bool ThinkingDebugAvailable => Application.platform != RuntimePlatform.WebGLPlayer ||
-            Uri.TryCreate(Application.absoluteURL, UriKind.Absolute, out var page) && page.IsLoopback;
+        internal static bool ThinkingDebugAvailable =>
+            Application.platform is not (RuntimePlatform.Android or RuntimePlatform.IPhonePlayer) &&
+            (Application.platform != RuntimePlatform.WebGLPlayer ||
+                Uri.TryCreate(Application.absoluteURL, UriKind.Absolute, out var page) && page.IsLoopback);
 
         internal void UseSpectatorThinkingModel()
         {
@@ -112,6 +126,14 @@ namespace DemonsWithin
             }
 #if UNITY_EDITOR_WIN
             local.ApplyEditorWeights();
+#elif (UNITY_ANDROID || UNITY_IOS) && !UNITY_EDITOR
+            // Desktop defaults are often persisted by the settings menu.
+            // A saved loopback URL is not a service on a phone.
+            if (Uri.TryCreate(local.endpoint?.Trim(), UriKind.Absolute, out var uri) && uri.IsLoopback)
+            {
+                local.UseDevice(DuelDeviceBackend.Installed);
+                error = local.Validate();
+            }
 #endif
             return local;
         }
@@ -126,6 +148,7 @@ namespace DemonsWithin
         {
             if (string.IsNullOrWhiteSpace(model))
                 return "Model not configured";
+            if (OnDevice) return device != null ? null : "On-device model unavailable";
             if (!Uri.TryCreate(endpoint?.Trim(), UriKind.Absolute, out Uri address) ||
                 (address.Scheme != "https" && (address.Scheme != "http" || !address.IsLoopback && !UsesWebGateway)) ||
                 address.UserInfo.Length != 0 || address.Query.Length != 0 || address.Fragment.Length != 0 ||

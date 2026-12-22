@@ -6,12 +6,12 @@
 
 ## 复查已有结果
 
-以下为本机示例。在项目根目录用 PowerShell 7 运行。Python 3.12、NumPy 2.3.5、Windows x64 和与头文件匹配的本机 GGML 动态库用于本次训练。设置 `$python` 指向有 NumPy 的解释器。复查已保存的 CSV 和战斗报告不需要启动 Unity 或推理服务。
+请先将 `DEMONS_REPLAYS` 设为脚本对战记录的根目录，`DEMONS_BUNDLE` 设为包含 `lib` 与 `models` 的本机运行目录。原始对局、训练样本和权重不在公开仓库中。在项目根目录用 PowerShell 7 运行。Python 3.12、NumPy 2.3.5、Windows x64 和与头文件匹配的本机 GGML 动态库用于本次训练。设置 `$python` 指向有 NumPy 的解释器。复查已保存的 CSV 和战斗报告不需要启动 Unity 或推理服务。
 
 ```powershell
 $python = "python"
 $t = "Tools/DuelLearning"
-$replays = "D:/Games/DW-Polish-1216"
+$replays = (Resolve-Path -LiteralPath $env:DEMONS_REPLAYS).Path
 $lab = "$replays/weightlab"
 $adapter = "Training/DuelEcho/DuelEcho-1216.gguf"
 $check = Join-Path $replays ("review-" + [guid]::NewGuid().ToString("N"))
@@ -32,8 +32,9 @@ Get-FileHash $adapter
 ```powershell
 $ErrorActionPreference = "Stop"
 $PSNativeCommandUseErrorActionPreference = $true  # PowerShell 7.3+
-$lib = "D:/Games/DemonsWithin/Ollama/lib/ollama"
-$model = "D:/Games/DemonsWithin/Ollama/models/blobs/sha256-183715c435899236895da3869489cc30ac241476b4971a20285b1a462818a5b4"
+$bundle = (Resolve-Path -LiteralPath $env:DEMONS_BUNDLE).Path
+$lib = "$bundle/lib/ollama"
+$model = "$bundle/models/blobs/sha256-183715c435899236895da3869489cc30ac241476b4971a20285b1a462818a5b4"
 $headers = "$replays/sdk-6c01da627"
 $bin = "$check/worker"
 & Tools/Build-DuelInference.ps1 -Includes $headers -Destination $bin
@@ -161,7 +162,7 @@ foreach ($batch in "bs12","bs15") {
 在停止播放时配置。推理程序与 Unity 编辑器通过本机管道通信。下方第一行只把普通推理程序复制进项目的 `Library`，把路径、程序指纹和权重选择保存在本机的 `UserSettings`，不写入安装目录。首次配置默认保留原连接。界面入口为 `Tools → Demons Within → LLM 战术`。
 
 ```powershell
-& Tools/Set-DuelEditorInference.ps1 -Worker "$lab/kernel01/DuelInference.exe" -Bundle "D:/Games/DemonsWithin/Ollama"
+& Tools/Set-DuelEditorInference.ps1 -Worker "$lab/kernel01/DuelInference.exe" -Bundle $env:DEMONS_BUNDLE
 $env:DW_TEST_DUEL_CHOICE="DuelEcho-1216-R5"
 $unity="C:/Program Files/Unity/Hub/Editor/6000.6.8f1/Editor/Unity.exe"
 & $unity -batchmode -nographics --burst-disable-compilation -projectPath $PWD.Path -executeMethod DemonsWithin.DuelEditorInference.VerifyWorker -logFile "$check/worker.log" | Out-Null

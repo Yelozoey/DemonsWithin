@@ -30,7 +30,7 @@ namespace DemonsWithin
             "Order branches by intent: " +
             "mirror_opener copies the available favorite, punish_recovery counters a committed attack, " +
             "bait_step briefly backs away to invite a whiff. baitLast is the previous result, only Miss is a whiff. " +
-            "periodMs is a repeated tempo. returnFrom means an opener right after landing, recovery or hit stun. " +
+            "periodMs is a repeated tempo. returnFrom means an opener right after landing, recovery, hit stun or guard release. " +
             "With either pattern, step_on_beat risks a sidestep BEFORE the predicted attack; avoid it after changed or no_contact. " +
             "Respect baitRestMs and use only branches in the chosen goal.";
 
@@ -49,7 +49,7 @@ namespace DemonsWithin
             public int airHits;
             public bool dive;
             public int airExample;
-            [NonSerialized] public int beatRevision;
+            [NonSerialized] public int beatRevision, firstReleaseMs, lastReleaseMs;
         }
 
         private DuelImitation style;
@@ -122,6 +122,11 @@ namespace DemonsWithin
                     window.style.returnFrom = cadence.Returns.Latest.Origin;
                     window.style.beatRevision = cadence.Revision;
                     window.style.repeats = cadence.Returns.Count;
+                    if (cadence.Returns.Latest.Phase == FighterPhase.Guard)
+                    {
+                        window.style.firstReleaseMs = Mathf.RoundToInt(cadence.Returns.Earlier.Offset * Time.fixedDeltaTime * 1000);
+                        window.style.lastReleaseMs = Mathf.RoundToInt(cadence.Returns.Latest.Offset * Time.fixedDeltaTime * 1000);
+                    }
                 }
                 else if (cadence.Forecast && cadence.Expected == window.lesson.Asset && cadence.UntilMs > 250)
                 {

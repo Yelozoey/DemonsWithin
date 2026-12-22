@@ -22,15 +22,20 @@ namespace DemonsWithin
         internal sealed class Row
         {
             public int id, step, actorVersion, segment, fromStep, receivedAt, polledMs, appliedAt, usedAt, contactAt;
+            public int spacingOf, observedMs, reviewedAt, reviewCm;
+            public DuelFootwork.Motion motion;
             public bool attack, player;
             public bool recovered;
             public int distanceCm;
+            public Travel travel;
+            public string entryWait;
             public int openingNumber, voluntaryStops, interruptedBy, pairBreak, priorBreak, counterProof;
             public int pairWaitFrom, pairWaitLast, pairExampleStart, pairExampleEnd, pairPrevious;
             public int firstImpact, secondImpact, firstDamage, secondDamage, impacts;
             public string firstResult, secondResult;
             public int priorImpact, latestImpact, expectedGap, guardReadFrom, guardReadLast;
             public int repeatGuardSource, repeatGuardFrom, repeatGuardLast;
+            public int coverLoss, coverPlan, coverStart, coverLast;
             public int defenseSeen, defenseDelayMs, defensePrior, defenseVersion;
             public string defenseBasis;
             public int prepareAt, prepareDelayMs;
@@ -48,6 +53,7 @@ namespace DemonsWithin
             public bool baitWithDefense;
             public float postureAtDefense;
             public int originPlan, parentPlan, exampleStep, resolvedAt, damage, linkedAttacks, linkedDamage;
+            public int followedTravel;
             public string strike;
             public string action, asset, observation, verdict, used, outcome, interruption;
             public Option[] options;
@@ -76,7 +82,10 @@ namespace DemonsWithin
             {
                 get
                 {
+                    if (travel is { planId: > 0 }) return travel.Note();
                     string text = usedAt > 0 ? Translate(outcome) : Translate(interruption ?? verdict);
+                    if (coverStart > 0) return $"沿用第 {coverPlan} 条架防，上次反击被第 {coverLoss} 条打断 · {text}";
+                    if (usedAt == 0 && !string.IsNullOrEmpty(entryWait)) return text + " · " + Translate(entryWait);
                     if (usedAt > 0 && used == "bait_step")
                     {
                         string timing = baitReplyStep == usedAt ? "双方同时起动，" :
@@ -166,6 +175,13 @@ namespace DemonsWithin
                 "Hit reaction" => "正在受击", "Posture broken" => "破防", "Emergency defense" => "临时防守",
                 "New move read" or "Newer move read" => "新判断接替",
                 "Queued strategy became stale" => "等待时局势已变",
+                "entry_arrived" => "进入出招距离", "entry_drawn" => "进退试探结束", "entry_orbited" => "绕侧结束",
+                "entry_blocked" => "路线受阻", "entry_occupied" => "正在执行连招", "entry_guard" => "对方已架防",
+                "entry_mirror" => "等待回应时机", "entry_reacting" => "来招逼近，先应对", "entry_changed" => "距离已变化",
+                "entry_observe" => "正在跟随防守", "entry_rest" => "出手间隔未到", "entry_blink" => "闪身拳当前不可用",
+                "entry_timeout" => "移动时间用完", "entry_turn" => "正在改变方向", "entry_takeoff" => "闪身拳已起手",
+                "entry_air" => "双方不在地面", "entry_missed" => "移动没有落地",
+                "entry_escaping" => "按当前速度，闪身后够不到", "spacing_changed" => "收招后的走位已变化",
                 "Strategy window ended" => "时机已过", "Strategy premise changed" => "局势变化",
                 "Player disengaged" => "你已收手", "Duel finished" or "Quit" => "本局结束",
                 "Rematch" => "重新开局", "Arena disabled" => "退出对局", "Mode changed" => "切换模式",
@@ -221,6 +237,7 @@ namespace DemonsWithin
 
         internal void Add(Row row, DuelBehaviorExecution action)
         {
+            ConnectTravel(row);
             row.openingNumber = History.Openers;
             row.voluntaryStops = History.GroundStops;
             if (!row.player && action.step == row.step)
@@ -403,6 +420,7 @@ namespace DemonsWithin
                 if (player) playerStrike = null;
                 else demonStrike = null;
             }
+            if (r.followedTravel > 0 && r.resolvedAt == step) ResolveTravel(r);
         }
 
         internal void Update(int id, int step, string kind, string reason, string action, string basis = null)
@@ -412,6 +430,9 @@ namespace DemonsWithin
             if (row.id != id) return;
             switch (kind)
             {
+                case "action_window" when action == DuelApproach.Blink:
+                    row.entryWait = reason;
+                    break;
                 case "action_window" when action == "bait_step":
                     row.baitBlock = reason;
                     break;
@@ -559,14 +580,15 @@ namespace DemonsWithin
             text.AppendLine(profile).AppendLine();
             if (recovered > 0 || portrait?.recovered == true)
                 text.AppendLine($"重启后补答 {recovered} 条，画像补答 {(portrait.recovered ? "是" : "否")}。补答仅供复盘，不参与对战和实时达标统计。").AppendLine();
-            text.AppendLine($"你出招 {playerAttacks} 次，心魔出招 {demonAttacks} 次。另计主动防守、闪避和下砸起跳。");
+            int revisits = moves.FindAll(row => row.spacingOf > 0).Count;
+            text.AppendLine($"你出招 {playerAttacks} 次，心魔出招 {demonAttacks} 次。另计主动防守、闪避、下砸起跳和 {revisits} 次走位复判。");
             text.AppendLine($"共 {moves.Count} 条，{model} 完整回答 {complete} 条，1.5 秒内有效回答 {inTime} 条，采纳 {adopted} 条，执行 {executed} 条。");
-            text.AppendLine("每行由实际发生的动作触发，模型回答用于之后的交手。执行栏记录真正落实的选择。\n");
+            text.AppendLine("复判只记录收招后的走位变化。移动时长只算实际走出的步子。随后出招的归属和命中单独记录。\n");
             text.AppendLine("|编号|战斗步|动作|模型原答|对局证据|毫秒|处理|执行步|结果|");
             text.AppendLine("|---:|---:|---|---|---|---:|---|---:|---|");
             foreach (var r in moves)
             {
-                string who = r.player ? "你" : "心魔";
+                string who = r.spacingOf > 0 ? $"复判（接第 {r.spacingOf} 步）" : r.player ? "你" : "心魔";
                 text.AppendLine($"|{r.id}|{r.step}|{who} · {r.action}|{r.selection?.reply ?? "—"}|{r.selection?.evidence ?? "—"}|{r.answer.elapsedMs}|{r.Status}|{(r.usedAt > 0 ? r.usedAt.ToString() : "—")}|{r.Note}|");
             }
             return text.ToString();

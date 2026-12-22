@@ -17,7 +17,8 @@ namespace DemonsWithin
         internal Vector3 DodgeDirection => dodgeDirection;
         internal Vector3 DodgeOrigin { get; private set; }
 
-        private bool CanCounterAfterDodge => dodgeCounterQueued && PerfectDodge && actionTime + .0001f >= DodgeTravelEnd;
+        internal bool DodgeCounterOpen => PerfectDodge && actionTime + .0001f >= DodgeTravelEnd;
+        private bool CanCounterAfterDodge => dodgeCounterQueued && DodgeCounterOpen;
 
         private float DodgeTravelEnd
         {

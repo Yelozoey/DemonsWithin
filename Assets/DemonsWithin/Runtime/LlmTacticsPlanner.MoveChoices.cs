@@ -40,6 +40,14 @@ namespace DemonsWithin
             "侧移观察" => "观察距离，绕步",
             "后撤跟进" => "后撤拉开，跟进",
             "远距靠近" => "距离较远，靠近",
+            "闪身截步" => "后撤拉开，闪身截击",
+            "闪身突袭" => "中距空当，闪身突袭",
+            "斜向切入" => "距离较远，斜向切入",
+            "斜切绕步" => "横移追击，斜向切入",
+            "观察架防" => "持续架防，绕步",
+            "试探架防" => "防守等我，进退试探",
+            "进退试探" => "引诱出手，进退试探",
+            "择机连招" => "近身交锋，择机连招",
             "横移绕步" => "绕步找位，横移",
             "防守变速" => "持续架防，延迟击",
             "等待试探" => "尚未出手，观察",
@@ -66,11 +74,27 @@ namespace DemonsWithin
                     .Append("，挡住").Append(look.Blocks).Append("。");
             if (look.GroundLinks > 0) facts.Append("出现地面连击。");
             if (look.Hurt > 0) facts.Append("我命中").Append(look.Hurt).Append("次。");
-            bool backing = look.Back * Time.fixedDeltaTime >= .24f;
-            bool circling = look.Sidesteps * Time.fixedDeltaTime >= .32f;
+            bool spacingRead = start.SpacingOf > 0;
+            bool backing = spacingRead ? start.Motion == DuelFootwork.Motion.Out : look.Back * Time.fixedDeltaTime >= .24f;
+            bool circling = spacingRead ? start.Motion is DuelFootwork.Motion.Left or DuelFootwork.Motion.Right :
+                look.Sidesteps * Time.fixedDeltaTime >= .32f;
+            bool guarded = spacingRead ? start.Motion == DuelFootwork.Motion.Guard : look.Guard * Time.fixedDeltaTime >= .28f;
+            var list = new List<Option>(7);
+            if (spacingRead)
+            {
+                pairBreak = priorBreak = counterProof = 0;
+                facts.Append("已持续").Append(start.ObservedMs).Append("毫秒。");
+                if (guarded && history.AfterGuard > 0)
+                    facts.Append("对手防守").Append(history.AfterGuard).Append("次后反击，命中我")
+                        .Append(history.AfterGuardHits).Append("次。");
+                if (guarded && Mirror.Cadence.RecentFailure) facts.Append("上次被骗。");
+                AddRoutes(w.approaches, false);
+                observation = facts.Append("答案：").ToString();
+                return list.ToArray();
+            }
             if (backing) facts.Append("对手后撤。");
             if (circling && w.sequence == null) facts.Append("对手绕步。");
-            if (look.Guard * Time.fixedDeltaTime >= .28f) facts.Append("对手架防。");
+            if (guarded) facts.Append("对手架防。");
             if (look.Dodges > 0) facts.Append("对手闪避").Append(look.Dodges).Append("次。");
             bool switches = history.SwitchExamples > 0 && Mirror.Engaged;
             int linkPosition = 0;
@@ -96,13 +120,28 @@ namespace DemonsWithin
             bool styleOffer = Array.Exists(w.goals, x => x.goal == "read_style");
             bool air = repeats && w.lesson.Asset.Space == ActionSpace.GroundLaunch;
             string form = history.Form;
+            bool guardRead = w.style?.beatRevision > 0 && w.style.lastReleaseMs > 0;
+            bool guardBeat = repeats && guardRead && w.playerPhase == nameof(FighterPhase.Guard);
+            string releaseFact = null;
             if (repeats)
             {
-                facts.Append(form).Append(air ? "挑空" : "起手").Append("重复").Append(w.lesson.Matches).Append("次。");
+                if (guardBeat)
+                {
+                    string opener = w.lesson.Asset.Action switch
+                    {
+                        DuelAction.Delayed => "延迟击", DuelAction.Thrust => "突刺",
+                        DuelAction.BlinkStrike => "闪身拳", DuelAction.AirOpener => "挑空",
+                        _ => form + "起手"
+                    };
+                    releaseFact = $"上两次松防到{opener}用时{w.style.firstReleaseMs}、{w.style.lastReleaseMs}毫秒";
+                    facts.Append(releaseFact).Append(Mathf.Abs(w.style.firstReleaseMs - w.style.lastReleaseMs) <= 20 ?
+                        "。节奏很稳定。" : "。");
+                }
+                else facts.Append(form).Append(air ? "挑空" : "起手").Append("重复").Append(w.lesson.Matches).Append("次。");
                 if (air && w.style.airHits > 1) facts.Append(w.style.dive ? "空连后下砸。" : "接空连。");
                 if (w.groundPair.Learned && w.sequence == null) facts.Append("常接同样第二招。");
             }
-            if (w.style?.beatRevision > 0) facts.Append("出手节奏可预测。");
+            if (!guardRead && w.style?.beatRevision > 0) facts.Append("出手节奏可预测。");
             priorBreak = counterProof = 0;
             pairBreak = repeats && styleOffer && w.groundPair.Learned && w.groundPair.From == w.lesson.Asset
                 ? moveReport.InterruptedPair(start.Step, Math.Max(history.LastSwitch, w.groundPair.FirstExample),
@@ -124,7 +163,6 @@ namespace DemonsWithin
                     .Append("上次停").Append(pause).Append("毫秒，打出")
                     .Append(w.sequence.Length).Append("段。");
             }
-            var list = new List<Option>(7);
             string contact = $"近 3 秒你出招 {look.Starts} 次，命中 {look.Hits} 次";
             string repetition = $"{form}{(air ? "挑空" : "起手")}连续 {w.lesson.Matches} 次";
             if (!Mirror.Engaged)
@@ -200,7 +238,9 @@ namespace DemonsWithin
                 {
                     if (air && w.style.airExample > 0)
                         Add("空连回敬", "挑空后追击", repetition, "挡住后照着打", GuardEcho, "read_style");
-                    Add("节奏侧闪", "重复的出手时机", repetition, "预判下一拍侧闪", BeatStep, "read_style");
+                    if (!guardRead || guardBeat)
+                        Add("节奏侧闪", guardBeat ? "松开架防后反击" : "重复的出手时机",
+                            releaseFact ?? repetition, "预判下一拍侧闪", BeatStep, "read_style");
                 }
                 if (!w.groundPair.Learned)
                     Add(air ? "挑空模仿" : "起手模仿", air ? "常用挑空" : "偏好" + form,
@@ -208,20 +248,51 @@ namespace DemonsWithin
                 Add("收招反击", pairBreak > 0 ? "回敬被你打断" : "反复出手", copies ?? repetition,
                     "等你收招时反击", "punish_recovery", "read_style");
             }
-            if (backing || cm > 240)
-                Add(backing ? "后撤跟进" : "远距靠近", backing ? "后撤拉开" : "距离较远", $"决策时相距 {cm} 厘米",
-                    "交手时缩短距离", "chase_far");
-            if (circling)
-                Add("横移绕步", "绕步找角度", "近 3 秒出现横向移动", "跟着你的绕步", "circle_safe");
-            if (look.Guard * Time.fixedDeltaTime >= .28f)
-                Add("防守变速", "你曾架防", "观察到持续防守", "延迟出手试探", "delay_guard");
+            // The move worker receives actual alternatives, not one button for
+            // every kind of approach. Never advertise an anticipated cooldown.
+            var routes = pressure || doubleHit ? DuelApproaches.None : w.approaches;
+            AddRoutes(routes, fooled);
             if (list.Count < 2 || doubleHit && list.Count == 2 || !repeats && look.GroundLinks == 0)
             {
-                Add("近身试探", "观察起手", contact, "近身后先试一拳", "quick_safe");
-                Add("侧移观察", "观察间距", $"决策时相距 {cm} 厘米", "从侧面观察", "circle_safe");
+                if (cm <= 255 || list.Count < 2)
+                    Add("近身试探", "观察起手", contact, "近身后先试一拳", "quick_safe");
+                if ((routes & DuelApproaches.Orbit) != 0)
+                    Add("侧移观察", "观察间距", $"决策时相距 {cm} 厘米", "从侧面观察", DuelApproach.Orbit);
+                if (list.Count < 2)
+                    Add("择机连招", "近身交锋", contact, "有机会再接连招", "ground_safe");
             }
             observation = facts.Append("答案：").ToString();
             return list.ToArray();
+
+            void AddRoutes(DuelApproaches available, bool tricked)
+            {
+                bool Offers(DuelApproaches option) => (available & option) != 0;
+                string range = $"决策时相距 {cm} 厘米";
+                if (Offers(DuelApproaches.Close))
+                    Add(backing ? "后撤跟进" : "远距靠近", backing ? "后撤拉开" : "距离较远", range,
+                        "跑步缩短距离", DuelApproach.Close);
+                if (Offers(DuelApproaches.Blink))
+                {
+                    facts.Append("闪身拳已就绪且在范围内。");
+                    Add(backing ? "闪身截步" : "闪身突袭", backing ? "后撤拉开" : "中距离交锋",
+                        range + "，闪身拳可用", backing ? "闪身截住退路" : "闪身近身出拳", DuelApproach.Blink);
+                }
+                if (Offers(DuelApproaches.Cut))
+                    Add(circling ? "斜切绕步" : "斜向切入", circling ? "绕步找角度" : "斜侧有空间",
+                        circling ? "近 3 秒出现横向移动" : range, "斜着切进出拳距离", DuelApproach.Cut);
+                if (Offers(DuelApproaches.Orbit) && (circling || spacingRead))
+                    Add(circling ? "横移绕步" : spacingRead && guarded ? "观察架防" : "侧移观察",
+                        circling ? "绕步找角度" : "观察间距",
+                        circling ? "近 3 秒出现横向移动" : range, circling ? "跟着你的绕步" : "从侧面观察", DuelApproach.Orbit);
+                if (guarded)
+                    Add("防守变速", "你曾架防", "观察到持续防守", "延迟出手试探", "delay_guard");
+                if (Offers(DuelApproaches.Draw) && history.LastAttackStep != spacing.drewAgainst &&
+                    !list.Exists(o => o.tactic == "bait_step") &&
+                    (guarded || tricked || !spacingRead && (look.Dodges > 0 || look.Blocks > 0)))
+                    Add(guarded && spacingRead ? "试探架防" : "进退试探", "引诱出手",
+                        guarded ? "你曾持续架防" : tricked ? "上次预判落空" :
+                        look.Dodges > 0 ? "你刚用过闪避" : "刚挡过你的攻击", "虚晃上步再拉开", DuelApproach.Draw);
+            }
 
             void Add(string label, string focus, string evidence, string intent, string tactic, string goal = MoveGoal,
                 string follow = null)

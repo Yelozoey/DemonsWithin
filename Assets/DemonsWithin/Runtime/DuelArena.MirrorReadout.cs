@@ -150,13 +150,20 @@ namespace DemonsWithin
             else if (demon.Phase == FighterPhase.Dodge)
             {
                 if (demon.IsSliding) effect = "借滑步缩短距离。";
+                else if (demon.PerfectDodge)
+                {
+                    action = "完美闪避";
+                    effect = "看你还在不在反击距离内。";
+                }
                 else if (recap.PlayerHit && recap.Resolution == StrikeResult.Dodged && combatStep-recap.StrikeStep < 35)
                     effect = $"避开了你的{MoveSummary(recap.Last)}。";
                 else effect = "移出正面，调整站位。";
             }
             else if (demon.Move != null)
             {
-                if (demon.Move.Space == ActionSpace.GroundLaunch)
+                if (bot.LastChoice.PlanTactic == DuelOpponent.Invitation) action = "试探一拳";
+                else if (bot.LastChoice.PlanTactic == DuelOpponent.Riposte) action = "闪避反击";
+                else if (demon.Move.Space == ActionSpace.GroundLaunch)
                     action = (LocalStyle(demon.Style?.Name) ?? "空连") + "  ·  挑空";
                 if (demon.Move.Action == DuelAction.AirDive) action = "下砸收尾";
                 if (demon.Phase == FighterPhase.Windup)
@@ -181,7 +188,7 @@ namespace DemonsWithin
             {
                 action = demon.WantsMovement ? ActionLabel(bot.CurrentBehavior.move) : "对峙";
                 effect = demon.WantsMovement ? "跟随你的移动节奏。" :
-                    mirror.Engaged ? "等你的动作结束。" : "你不出手，它也收手。";
+                    mirror.Engaged ? "等你的动作结束。" : mirror.Detail;
             }
 
             var phrase = bot.Imitation.GroundPair;

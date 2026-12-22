@@ -20,6 +20,7 @@ namespace DemonsWithin
         public string LaunchState, NamedAirState, SlideState;
         public float BranchRemaining;
         public bool Threat, Pursuit, Slide, Defend, LongDodge, Launch, LaunchNow, Blink;
+        public DuelApproaches Approaches;
     }
 
     [Flags]
@@ -72,11 +73,16 @@ namespace DemonsWithin
         public OpponentIntent WithPlan(int id, string tactic) =>
             new(Move, Movement, Action, Gait, StyleIndex, id, tactic, ReplaysStyle,
                 BranchTarget, BranchReason, BranchDistance, BranchWindow, ExampleStep);
+
+        public OpponentIntent WithStick(DuelStick stick) =>
+            new(Move, stick.Axis, Action, stick.Gait, StyleIndex, PlanId, PlanTactic, ReplaysStyle,
+                BranchTarget, BranchReason, BranchDistance, BranchWindow, ExampleStep);
     }
 
     public sealed partial class DuelOpponent : MonoBehaviour
     {
         internal const float TacticalSlideMin = 2.8f;
+        private const float BlinkTell = .20f;
         internal const float TacticalSlideMax = 5.25f;
         [SerializeField] private DuelFighter fighter;
         [SerializeField, Min(0)] private float pauseBetweenMoves = 0.48f;
@@ -117,6 +123,7 @@ namespace DemonsWithin
         private readonly DuelMirror mirror = new();
         private float guardRelease, plannedOrbit;
         private int orbitPlan;
+        private string orbitTactic;
         private Vector2 orbitDirection;
         internal DuelMirror Mirror =>
 #if UNITY_EDITOR
@@ -136,8 +143,10 @@ namespace DemonsWithin
             Perception.Reset();
             MissReplies.Clear();
             mirror.Reset();
+            Thumb.Reset();
             guardRelease = plannedOrbit = 0f;
             orbitPlan = 0;
+            orbitTactic = null;
             ReplyLog?.Observe(0, MissReplies);
             rushVersion = rushFollowVersion = -1;
             lastMirrorLaunch = -1;
@@ -259,6 +268,7 @@ namespace DemonsWithin
 
         public void ResetOpponent()
         {
+            ResetInitiative();
             ResetReplies();
             LiveTree = default;
             Imitation.Reset();
@@ -329,17 +339,17 @@ namespace DemonsWithin
                 intent.Action != DuelAction.None || Perception.Thrust)
             {
                 guardRelease = 0;
-                return intent;
+                return Steer(intent, player, delta);
             }
             if (intent.Guard)
             {
                 if (fighter.Phase != FighterPhase.Guard) guardRelease = .36f;
                 // A tiny alternating sidestep would replace Guard with locomotion on every contact.
-                return new OpponentIntent(DuelTacticMove.Guard, planId: intent.PlanId, planTactic: intent.PlanTactic);
+                intent = new OpponentIntent(DuelTacticMove.Guard, planId: intent.PlanId, planTactic: intent.PlanTactic);
             }
-            if (guardRelease > 0 && fighter.Phase == FighterPhase.Guard && intent.PlanId == 0)
-                return new OpponentIntent(DuelTacticMove.Guard);
-            return intent;
+            else if (guardRelease > 0 && fighter.Phase == FighterPhase.Guard && intent.PlanId == 0)
+                intent = new OpponentIntent(DuelTacticMove.Guard);
+            return Steer(intent, player, delta);
         }
 
         private OpponentIntent ChooseIntent(DuelFighter player, float delta, int step)
@@ -430,9 +440,11 @@ namespace DemonsWithin
             if (Mirror != null)
             {
                 bool retry = ReconsiderStopped(player, step, delta, distance, ready, threat, backingAway);
-                holding = mirror.Hold(fighter, distance, rushVersion == fighter.ActionVersion, out echo, retry);
+                holding = mirror.Hold(fighter, distance, rushVersion == fighter.ActionVersion, out echo, retry,
+                    steering.MinSideStep);
                 if (answerRetreat.Checking == step && echo.Move == DuelTacticMove.Retreat)
                     echo = default; // Let the other fighter's outward step set the distance.
+                if (Pressing) holding = false;
                 CheckPairOpportunity(step, player, distance, threat, holding);
                 if (Imitating && mirror.Air.Choose(fighter, player.IsAirborne, distance, step, out var airEcho))
                 {
@@ -442,7 +454,12 @@ namespace DemonsWithin
                 var rhythm = mirror.Cadence;
                 rhythm.Returns.Pose(step, delta, player.Phase, !player.IsAirborne, distance);
                 bool groundedReady = ready && !fighter.IsAirborne;
-                if (groundedReady && rhythm.WaitingForStep &&
+                // The motor already permits a dodge during marked recovery frames.
+                // Only a precommitted step may use them, never a new guard.
+                bool canBreakAway = TakesInitiative && canReact && !fighter.IsAirborne &&
+                    fighter.Phase == FighterPhase.Recovery && fighter.QueuedCombo == null &&
+                    armedRoute.PlanId == 0 && pendingBranch.BranchTarget == null;
+                if ((groundedReady || canBreakAway) && rhythm.WaitingForStep &&
                     rhythm.ReleaseStep(llmMode && Imitating ? Tactics.PendingStepOwner : 0, out var dueStep))
                 {
                     if (TraceEnabled) Decision.tactic = "predict_return";
@@ -487,13 +504,22 @@ namespace DemonsWithin
                 if (weighing && !threat && armedRoute.PlanId == 0 && !holding)
                     Tactics.PrepareForecast(step, player, distance, landing, canStep);
                 int reservation = weighing ? Tactics.EchoReservation(step, landing) : 0;
-                if (Imitating && rhythm.TryCommit(distance, groundedReady, canStep, Side,
-                        weighing ? Tactics.StepReservation(landing) : 0, out var wager, landing))
+                bool timedRecovery = canBreakAway && canStep && rhythm.TimedOpening && reservation == 0;
+                if (Imitating && rhythm.TryCommit(distance, groundedReady || timedRecovery, canStep, Side,
+                        weighing ? Tactics.StepReservation(landing) : 0, out var wager, landing, TakesInitiative && reservation == 0))
                 {
                     if (rhythm.Recent.choice == "guard") rhythm.Recent.reserved = reservation;
                     if (TraceEnabled) Decision.tactic = rhythm.Recent.pose > 0 ? "predict_return" : "predict_beat";
                     return ready ? FromCue(wager, "forecast", rhythm.Recent.committed) : default;
                 }
+            }
+            if (TakesInitiative && ready && !threat && !fighter.IsAirborne && !player.IsAirborne &&
+                mirror.Cadence.ReserveBeat(distance))
+            {
+                // Don't start a long windup when the next learned beat would
+                // arrive before we can move again. Stay free to act or be baited.
+                if (TraceEnabled) Decision.tactic = "reserve_beat";
+                return echo.Guard ? default : echo;
             }
             if (threat || !ready || fighter.IsAirborne || !llmMode ||
                 orbitPlan != Tactics.ActivePlanId || distance is < 1.15f or > 3.1f)
@@ -508,6 +534,9 @@ namespace DemonsWithin
                 if (TraceEnabled) Decision.tactic = "guard_second_impact";
                 return FromCue(new OpponentIntent(DuelTacticMove.Guard), "guard_second_impact", lastImpact, step);
             }
+            if (TryLiftAfterReply(player, distance, threat, out var lift)) return lift;
+            if (TryInitiative(player, distance, threat, delta, out var initiative))
+                return initiative;
             if (RespondToString(step, delta, distance, ready && !player.IsAirborne, out var response))
                 return response;
             if (mirror.Personality != null && mirror.Personality.Recover(ready && !fighter.IsAirborne,
@@ -563,11 +592,16 @@ namespace DemonsWithin
                 }
             }
             if (plannedOrbit > 0f && Tactics.StrategyRemaining > 0f && Tactics.PauseReason == null)
-                return new OpponentIntent(DuelTacticMove.Circle, orbitDirection);
+                return new OpponentIntent(DuelTacticMove.Circle, orbitDirection).WithPlan(orbitPlan, orbitTactic);
             if (PlaySequence(player, step, distance, threat, holding, ready, out var lineIntent))
                 return lineIntent;
             if (PlayPair(step, player, distance, threat, holding, out var pairIntent))
                 return pairIntent;
+            if (llmMode && PlannedTravel(player, distance, threat, ready, holding, echo.Guard, step, out var travel))
+                return travel;
+            if (llmMode && Tactics.LiveBlink && (holding || !ready || wait > 0f || threat))
+                Tactics.NoteActionCheck(step, DuelApproach.Blink, threat ? "entry_reacting" :
+                    holding ? "entry_mirror" : !ready ? "fighter_committed" : "entry_rest");
             if (holding)
             {
                 if (TraceEnabled) Decision.tactic = mirror.Label;
@@ -644,6 +678,9 @@ namespace DemonsWithin
                 {
                     DuelTacticMove move = Tactics.ActiveBranches[i];
                     string tactic = Tactics.StrategyBranches[i];
+                    // Per-move steering was either issued or deliberately
+                    // deferred above. Do not fall through to the legacy route.
+                    if (Tactics.Travel != null) continue;
                     if (tactic == LlmTacticsPlanner.ReplyBranch)
                     {
                         string block = !Tactics.CanUseReply ? "stale" :
@@ -710,8 +747,9 @@ namespace DemonsWithin
                             }
                             if (move == DuelTacticMove.Circle)
                             {
-                                orbitDirection = Side * .85f;
+                                orbitDirection = Vector2.right;
                                 orbitPlan = planId;
+                                orbitTactic = tactic;
                                 plannedOrbit = Mathf.Min(3f, Tactics.StrategyRemaining);
                                 return new OpponentIntent(move, orbitDirection).WithPlan(planId, tactic);
                             }
@@ -746,6 +784,10 @@ namespace DemonsWithin
                 }
             }
 
+            // Don't buffer a second light attack over a confirmed launch opportunity.
+            if (Pressing && liftTime > 0f && fighter.Move != null && fighter.ActionVersion == riposteVersion &&
+                distance <= 1.84f && !threat && !player.IsAirborne &&
+                player.Phase is not (FighterPhase.Guard or FighterPhase.Dodge)) return default;
             var chain = fighter.ChooseComboInput(distance, player.IsAirborne, fighter.IsAirborne ? 4 : 3);
             if (chain != DuelAction.None)
                 return new OpponentIntent(LiveMove, action: chain, styleIndex: -1);
@@ -781,7 +823,7 @@ namespace DemonsWithin
                 }
             }
             if (ready && adaptToPlayer && !rechecking && source != OpponentTactic.LlmPlan && !threat && wait <= 0f &&
-                retreatPressure >= .20f && player.Phase != FighterPhase.Guard && fighter.CanBlinkAt(player))
+                retreatPressure >= BlinkTell && fighter.CanIntercept(player))
             {
                 attack = Attack(DuelTacticMove.BlinkStrike);
                 source = OpponentTactic.BlinkAgainstRetreat;
@@ -870,6 +912,17 @@ namespace DemonsWithin
                         state = DuelNodeState.Running;
                         break;
                     case DuelBehavior.Approach when ready && !LiveTree.InRange:
+                        // Don't start a walk just to cancel it two or three ticks
+                        // later. Wait only for a near, already visible retreat.
+                        float setup = Mathf.Min(.08f, steering.MinSideStep);
+                        if (Imitating && !fighter.WantsMovement && !threat && backingAway && !ClosingForStyle &&
+                            source != OpponentTactic.LlmPlan && !rechecking && distance <= 2.1f &&
+                            setup > 0f && wait <= setup && retreatPressure + setup >= BlinkTell &&
+                            fighter.CanIntercept(player))
+                        {
+                            state = DuelNodeState.Running;
+                            break;
+                        }
                         approachReason = ApproachSlide(backingAway, retreat);
                         intent = Approach(distance, threat, Mathf.Clamp01(node.MoveInput),
                             approachReason != DuelSlideSource.None);
@@ -1180,6 +1233,8 @@ namespace DemonsWithin
             }
             bool moving = intent.Movement != Vector2.zero && fighter.WantsMovement && fighter.Gait == intent.Gait;
             bool stepped = moving && fighter.ActualVelocity.sqrMagnitude > .01f;
+            if (Tactics.Travel is { } travel && intent.PlanId == travel.planId)
+                stepped &= travel.lastStep == step;
             ModelBaitMoving = intent.PlanId != 0 && intent.PlanTactic == "bait_step" && stepped &&
                 Vector3.Dot(fighter.ActualVelocity, baitAway) > .05f;
             bool executed = intent.IsAttack || intent.Action != DuelAction.None ? startedAction && consumed :
@@ -1277,7 +1332,7 @@ namespace DemonsWithin
             if (ModelBaitMoving && planId != 0)
                 Tactics.TravelledBack(planId, step, Vector3.Dot(fighter.transform.position - baitStart, baitAway));
             if (!startedAction && CurrentBehavior.move == tactic &&
-                (planId == 0 || CurrentBehavior.planId == planId))
+                (CurrentBehavior.planId == planId || planId == 0 && !moving))
                 return default;
 
             if (startedAction && fighter.Move != null && !continuation)
@@ -1572,6 +1627,8 @@ namespace DemonsWithin
                 CircleIn = grounded && !threat && wait > .1f ? circleIn : float.PositiveInfinity,
                 GroundChainReach = grounded && !threat && groundChain != null ? StrikeLimit(groundChain) : 0f,
                 Pursuit = grounded && !threat && distance > 2.55f && readyIn <= .65f,
+                Approaches = DuelApproach.Options(distance, grounded, threat, readyIn, attackIn,
+                    player.Phase == FighterPhase.Guard, fighter.CanIntercept(player)),
                 Blink = grounded && !threat && readyIn <= .50f && attackIn <= .85f &&
                     fighter.CanBlinkAt(player, cooldownLead: .55f, rangeLead: .25f),
                 Slide = grounded && !threat && slideClip && distance is > 2.50f and < 5.65f &&
@@ -1774,7 +1831,7 @@ namespace DemonsWithin
         private OpponentIntent ForMove(DuelTacticMove move, DuelFighter player, float distance, bool threat, float untilHit)
         {
             if (move == DuelTacticMove.BlinkStrike)
-                return !threat && player.Phase != FighterPhase.Guard && fighter.CanBlinkAt(player) ? Attack(move) : default;
+                return !threat && fighter.CanIntercept(player) ? Attack(move) : default;
             var attack = Attack(move, distance, move == DuelTacticMove.AirChain ? player : null);
             if (attack.IsAttack && !player.IsAirborne &&
                 (move != DuelTacticMove.DelayedStrike || player.Phase == FighterPhase.Guard || Tactics.HasRecentGuard(OpponentModel.Band(distance))))
@@ -1825,6 +1882,7 @@ namespace DemonsWithin
 #endif
             lastReactedVersion = player.ActionVersion;
             reads++;
+            if (ReadEvasion(player, distance, out var evasion)) return evasion;
             if (footworkCooldown <= 0f &&
 #if UNITY_EDITOR
                 ChainTrial != 1 &&
@@ -1876,6 +1934,10 @@ namespace DemonsWithin
             float input = Mathf.Clamp01(node.MoveInput);
             if (sparringStyle == DuelSparringStyle.Pressure && !threat)
                 return distance > 1.3f ? new OpponentIntent(DuelTacticMove.Chase, Vector2.up, gait: DuelGait.Run) : default;
+            // A recovery can leave only 60–80 ms before our next opening.
+            // Stand through that beat instead of starting a run we cannot finish.
+            // Preserve an ongoing stride and any actual evasive response.
+            if (Imitating && !threat && !fighter.WantsMovement && wait <= steering.MinSideStep) return default;
             // Regaining space is ordinary footwork. A dodge must come from
             // a reaction, a committed prediction or a deliberate tactic.
             Vector2 movement = distance < node.NearDistance ? (Side * .7f + Vector2.down).normalized : Side;
@@ -1894,7 +1956,7 @@ namespace DemonsWithin
         }
 
         private float SparringCooldown(float seconds) => Mathf.Max(0f, seconds) *
-            (sparringStyle == DuelSparringStyle.Pressure ? .55f : sparringStyle == DuelSparringStyle.Retreat ? 1.3f : 1f);
+            (Pressing ? .37f : sparringStyle == DuelSparringStyle.Pressure ? .55f : sparringStyle == DuelSparringStyle.Retreat ? 1.3f : 1f);
 
         private DuelActionAsset AttackAsset(OpponentIntent intent) => intent.Move switch
         {

@@ -17,12 +17,16 @@ namespace DemonsWithin
         }
 
         private readonly DuelFootwork feet = new();
+        internal DuelStrideProfile Strides;
         private Motion motion => feet.Confirmed;
         internal int GuardObservedAt => feet.GuardObservedAt;
         internal int GuardConfirmedAt => feet.GuardConfirmedAt;
         private float blockedTime;
         private int orbitSide;
-        private bool retreating;
+        private bool retreating, approachCircle;
+        internal bool CheckingGuard => feet.CheckingGuard;
+        internal bool OpenToProbe => stats.playerOpeners == 0 && stats.demonStarts == 0 && !feet.Changing &&
+            feet.ConfirmedFor >= .28f && motion is Motion.Still or Motion.In;
         private float silence, sinceOpener, sinceReply, typicalGap, delay, replyInterval;
         private StringDepth depth;
 
@@ -72,7 +76,7 @@ namespace DemonsWithin
         internal bool Engaged => stats.playerOpeners > 0 && silence < QuietSeconds;
         internal bool Holding { get; private set; }
         internal int Limit => depth.Limit;
-        internal string Label => stats.playerOpeners == 0 ? "等你先出手" :
+        internal string Label => stats.playerOpeners == 0 ? (stats.demonStarts == 0 ? "观察步法" : "试探后收手") :
             !Engaged ? "收手对峙" : pending ? "观察起手节奏" : "跟随你的步法";
         internal string Detail => motion switch
         {
@@ -80,7 +84,8 @@ namespace DemonsWithin
             Motion.Left or Motion.Right => "顺着你的横移节奏绕步。",
             Motion.Out => "你拉开距离，它也收步。",
             Motion.In => "你靠近试探，它侧移观察。",
-            _ => stats.playerOpeners == 0 ? "本局还没看到你起招，先保持距离。" :
+            _ when stats.playerOpeners == 0 && stats.demonStarts > 0 => "试过一拳，留意你怎么回应。",
+            _ => stats.playerOpeners == 0 ? "还没看到你起招，先看你怎么移动。" :
                 $"已看过 {stats.playerOpeners} 次起手，等你再次出招。"
         };
 
@@ -103,7 +108,8 @@ namespace DemonsWithin
             feet.Clear();
             replyInterval = blockedTime = PendingSince = 0;
             orbitSide = 0;
-            retreating = false;
+            Strides = default;
+            retreating = approachCircle = false;
             silence = sinceOpener = sinceReply = typicalGap = delay = 0f;
             depth = default;
             committedDepth = 0;
@@ -121,6 +127,7 @@ namespace DemonsWithin
             bool finishing = Sequences.ConfirmingLead && player.Move != null && !player.CanAct &&
                 (player.CurrentStrikeResult is StrikeResult.Hit or StrikeResult.Guarded);
             if (!finishing && player.Phase is not (FighterPhase.Stagger or FighterPhase.Broken)) silence += delta;
+            Strides.Observe(player, demon, player.ActionVersion != playerBefore && player.IsGroundOpener, delta);
             Air.Observe(player, playerBefore, step);
             sinceOpener += delta;
             sinceReply += delta;
@@ -193,6 +200,7 @@ namespace DemonsWithin
                     stats.playerOpeners);
             if (motion != previous) orbitSide = 0;
             if (motion != Motion.Out) retreating = false;
+            if (motion != Motion.In) approachCircle = false;
         }
 
 #if UNITY_EDITOR
@@ -210,7 +218,7 @@ namespace DemonsWithin
         }
 
         internal bool Hold(DuelFighter fighter, float distance, bool learnedCounter, out OpponentIntent intent,
-            bool retry = false)
+            bool retry = false, float minStep = .12f)
         {
             intent = default;
             bool continuing = fighter.Move != null || fighter.IsAirborne;
@@ -218,19 +226,38 @@ namespace DemonsWithin
                 retry || pending && delay <= 0 && (stats.demonOpeners == 0 || sinceReply >= replyInterval);
             Holding = !Engaged || !allow;
             if (!Holding) orbitSide = 0;
-            if (!Holding || !fighter.CanAct || fighter.IsAirborne) return Holding;
+            if (!Holding || !fighter.CanAct || fighter.IsAirborne)
+            {
+                retreating = approachCircle = false;
+                return Holding;
+            }
+            // Existing movement can survive a short hitch. A stationary actor
+            // shouldn't start a new stride in response to the previous pose.
+            if (feet.Changing && motion != Motion.Guard && !fighter.WantsMovement)
+            {
+                retreating = approachCircle = false;
+                return true;
+            }
             if (motion is Motion.Left or Motion.Right)
             {
                 if (orbitSide == 0) orbitSide = motion == Motion.Left ? -1 : 1;
                 intent = new OpponentIntent(DuelTacticMove.Circle, Vector2.right * (.9f * orbitSide), gait: feet.Gait);
                 return true;
             }
-            retreating = motion == Motion.Out && distance < (retreating ? 4.2f : 3.8f);
+            // Do we still have room to complete a small step? This only
+            // vetoes a new passive start. Never cut a stride short or hold
+            // a defensive action until a future position.
+            float projected = distance + minStep * feet.GapRate;
+            retreating = motion == Motion.Out && distance < (retreating ? 4.2f : 3.8f) &&
+                (retreating || fighter.WantsMovement || projected < 4.2f);
+            approachCircle = motion == Motion.In && distance > (approachCircle ? 1.90f : 2.10f) &&
+                (approachCircle || fighter.WantsMovement || projected > 1.90f) &&
+                feet.ConfirmedFor < .54f - (approachCircle ? 0f : minStep);
             intent = motion switch
             {
                 Motion.Guard => new OpponentIntent(DuelTacticMove.Guard),
                 Motion.Out when retreating => new OpponentIntent(DuelTacticMove.Retreat, Vector2.down * .48f),
-                Motion.In when distance > 2f && feet.Sustained < .54f =>
+                Motion.In when approachCircle =>
                     new OpponentIntent(DuelTacticMove.Circle, Vector2.right * (Personality?.Side == -1 ? -.42f : .42f)),
                 _ => default
             };

@@ -204,22 +204,22 @@ namespace DemonsWithin
             var settings = LlmTacticsSettings.Load(out string error);
             if (error != null || settings.Validate() != null)
             {
-                runtimeStatus = DuelUi.Text("loading.config_error", "配置不可用");
+                runtimeStatus = settings.OnDevice ? "设备模型未就绪" : DuelUi.Text("loading.config_error", "配置不可用");
                 FinishModel(DuelUi.Text("loading.local_fallback", "对战将使用本地行为树"));
                 yield break;
             }
             modelName = settings.model;
-            if (settings.LocalMovePort > 0)
+            if (settings.MoveBackend is { } backend)
             {
                 // Keep GPU headroom for real-time Qwen when playing from the bundle.
                 if (QualitySettings.vSyncCount == 0 && Application.targetFrameRate < 0)
                     Application.targetFrameRate = 60;
-                if (DuelNativeInference.Prepare(settings))
+                if (backend.Prepare(settings))
                 {
-                    runtimeStatus = "本机直连";
+                    runtimeStatus = settings.OnDevice ? "设备端推理" : "本机直连";
                     modelStatus = "正在预热 " + settings.model;
-                    while (DuelNativeInference.Warming) yield return null;
-                    if (DuelNativeInference.Ready)
+                    while (backend.Warming) yield return null;
+                    if (backend.Ready)
                     {
 #if UNITY_EDITOR_WIN
                         runtimeStatus = "本机直连 · " + DuelNativeInference.EditorBadge;
@@ -227,6 +227,12 @@ namespace DemonsWithin
                         FinishModel(settings.model + " 已就绪", true);
                         yield break;
                     }
+                }
+                if (settings.LocalMovePort == 0)
+                {
+                    runtimeStatus = "设备模型未就绪";
+                    FinishModel(DuelUi.Text("loading.local_fallback", "对战将使用本地行为树"));
+                    yield break;
                 }
             }
             if (settings.UsesWebGateway)

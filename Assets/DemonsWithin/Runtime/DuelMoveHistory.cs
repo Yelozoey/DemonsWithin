@@ -32,10 +32,13 @@ namespace DemonsWithin
         {
             internal readonly bool Player;
             internal readonly int Step, Version, Segment;
+            internal readonly int SpacingOf, ObservedMs;
+            internal readonly DuelFootwork.Motion Motion;
             internal readonly string Clip, Action;
             internal readonly bool Attack, Ground;
             internal Start(DuelFighter actor, bool player, int step)
             {
+                this = default;
                 Player = player;
                 Step = step;
                 Version = actor.ActionVersion;
@@ -44,6 +47,25 @@ namespace DemonsWithin
                 Action = Describe(actor);
                 Attack = actor.Move != null;
                 Ground = actor.Move?.Space == ActionSpace.Ground;
+            }
+
+            // An additional observation, never an attack, guard press or opener.
+            internal Start(DuelFighter player, int step, int source, DuelFootwork.Motion motion, int ms)
+            {
+                this = default;
+                Player = true;
+                Step = step;
+                Version = player.ActionVersion;
+                SpacingOf = source;
+                ObservedMs = ms;
+                Motion = motion;
+                Clip = "spacing";
+                Action = motion switch {
+                    DuelFootwork.Motion.Out => "收招后后撤",
+                    DuelFootwork.Motion.Left => "收招后向左绕步",
+                    DuelFootwork.Motion.Right => "收招后向右绕步",
+                    _ => "收招后持续架防"
+                };
             }
         }
 
@@ -60,6 +82,10 @@ namespace DemonsWithin
         internal int PlayerAttacks, DemonAttacks, Openers, Strings, LongStrings, Launches, Dives, Defenses;
         internal int Landed, Suffered, Longest, Left, Right, Retreat, Travel, Moving, Hands, Crossed;
         internal int LastAttackStep, LastDemonStep, LastIncomingStep, LastSwitch, FormStreak;
+        internal int LastGroundStep;
+        internal int AfterGuard, AfterGuardHits;
+        private int lastGuard, guardReply;
+        private float shieldTime;
         internal int LastStep, HeldTimes, Evades, AirStrings, NearOpeners, FarOpeners;
         internal int LiftChances, GroundStops, GroundFollows, GroundInterrupted;
         internal int GroundChances => GroundStops + GroundFollows;
@@ -260,6 +286,33 @@ namespace DemonsWithin
             if (landedFirst && !sawWindow) sawWindow = actor.ShowsGroundLink(target);
         }
 
+        private void ObserveShield(DuelFighter player, bool attacking, StrikeResult impact, int step, float dt)
+        {
+            if (player.Phase == FighterPhase.Guard)
+            {
+                shieldTime += dt;
+                if (shieldTime >= .24f) lastGuard = step;
+            }
+            else shieldTime = 0f;
+            if (attacking)
+            {
+                guardReply = 0;
+                if (player.IsGroundOpener && lastGuard > 0 && (step - lastGuard) * dt <= .52f)
+                {
+                    ++AfterGuard;
+                    guardReply = player.ActionVersion;
+                }
+                lastGuard = 0;
+            }
+            if (player.Phase is FighterPhase.Dodge or FighterPhase.Down or FighterPhase.Stagger or FighterPhase.Broken ||
+                player.IsAirborne) lastGuard = 0;
+            if (guardReply > 0 && player.ActionVersion == guardReply && impact == StrikeResult.Hit)
+            {
+                ++AfterGuardHits;
+                guardReply = 0;
+            }
+        }
+
         internal void Observe(int step, float delta, DuelFighter player, DuelFighter demon,
             int before, int otherBefore, StrikeResult fromPlayer, StrikeResult fromDemon)
         {
@@ -267,6 +320,7 @@ namespace DemonsWithin
             LastStep = step;
             GuardRisk = demon.Posture / Mathf.Max(1f, demon.CurrentMaxPosture);
             bool attacking = Record(player, true, before, step, ref guardLeft);
+            ObserveShield(player, attacking, fromPlayer, step, delta);
             ObserveGroundChoice(player, demon, attacking, fromPlayer, fromDemon);
             if (Record(demon, false, otherBefore, step, ref guardRight))
             {
@@ -277,6 +331,7 @@ namespace DemonsWithin
             {
                 PlayerAttacks++;
                 LastAttackStep = step;
+                if (player.Move.Space == ActionSpace.Ground) LastGroundStep = step;
                 if (player.IsGroundOpener)
                 {
                     NoteForm(FormIndex(player), step);

@@ -62,6 +62,66 @@ namespace DemonsWithin
                 Check(arena != null && !arena.IsComboTraining && arena.gameObject.scene.path == ArenaPath,
                     "Blood Moon scene required");
                 string checkSuite = Environment.GetEnvironmentVariable("DEMONS_TRACE_SUITE");
+#if UNITY_EDITOR_WIN
+                if (checkSuite == "89")
+                {
+                    arena.VerifyInitiative(folder);
+                    EditorApplication.Exit(0);
+                    return;
+                }
+                if (checkSuite == "92")
+                {
+                    arena.VerifyLiveMovement(folder, animate: true, compare: true);
+                    EditorApplication.Exit(0);
+                    return;
+                }
+                if (checkSuite == "90")
+                {
+                    arena.VerifyLiveMovement(folder, animate: true, defenseStudy: true);
+                    EditorApplication.Exit(0);
+                    return;
+                }
+                if (checkSuite is "82" or "84" or "85" or "88")
+                {
+                    arena.VerifyLiveMovement(folder, checkSuite != "82", checkSuite == "84", checkSuite == "88");
+                    EditorApplication.Exit(0);
+                    return;
+                }
+#endif
+                if (checkSuite == "91")
+                {
+#if UNITY_EDITOR_WIN
+                    arena.VerifyInitiative(Directory.CreateDirectory(Path.Combine(folder, "initiative")).FullName);
+#endif
+                    arena.VerifyGuardRelease(Directory.CreateDirectory(Path.Combine(folder, "guard")).FullName);
+                    arena.VerifyMirror(Directory.CreateDirectory(Path.Combine(folder, "mirror")).FullName, false);
+                    arena.VerifyStick(Directory.CreateDirectory(Path.Combine(folder, "stick")).FullName);
+                    checkSuite = "69";
+                }
+                if (checkSuite == "87")
+                {
+                    arena.VerifyGuardRelease(folder);
+                    EditorApplication.Exit(0);
+                    return;
+                }
+                if (checkSuite == "86")
+                {
+                    arena.VerifyFootRelease(folder);
+                    EditorApplication.Exit(0);
+                    return;
+                }
+                if (checkSuite == "83")
+                {
+                    arena.VerifySteeringPresentation(folder);
+                    EditorApplication.Exit(0);
+                    return;
+                }
+                if (checkSuite == "81")
+                {
+                    arena.VerifyStick(folder);
+                    EditorApplication.Exit(0);
+                    return;
+                }
                 if (checkSuite == "80")
                 {
                     arena.VerifyLongPressure(folder);

@@ -262,7 +262,7 @@ namespace DemonsWithin
             WonRound = false;
             Movement = Vector2.zero;
             ClearPosture();
-            ActualVelocity = Vector3.zero;
+            ActualVelocity = observedWalk = Vector3.zero;
             WantsMovement = false;
             HasRootStop = false;
             Gait = DuelGait.Walk;
@@ -296,6 +296,7 @@ namespace DemonsWithin
             bool? committedEvasion = null)
         {
             landingRival = opponent;
+            if (!WantsMovement || Phase != FighterPhase.Ready) observedWalk = Vector3.zero;
             UsedStride = false;
             CapturePreviousPose();
             TickPosture(delta);
@@ -485,12 +486,7 @@ namespace DemonsWithin
 
             WantsMovement = moving;
             Gait = moving && !guard ? gait : DuelGait.Walk;
-            float speed = Gait switch
-            {
-                DuelGait.Sprint => sprintSpeed,
-                DuelGait.Run => runSpeed,
-                _ => guard ? moveSpeed * 0.45f : moveSpeed
-            };
+            float speed = guard ? moveSpeed * .45f : GaitSpeed(Gait);
             Vector3 desired = wish * speed;
             float acceleration = !moving ? braking :
                 Vector3.Dot(velocity, desired) < 0f ? reversalAcceleration : Running ? runAcceleration : walkAcceleration;
@@ -522,6 +518,7 @@ namespace DemonsWithin
             MoveCapsule(travel * delta, delta);
             if (!UsedStride || ActualVelocity.sqrMagnitude < .25f * travel.sqrMagnitude)
                 velocity = ActualVelocity;
+            SampleWalk(delta);
             Vector3 local = transform.InverseTransformDirection(ActualVelocity);
             Movement = targeted ? new Vector2(local.x, local.z) : Vector2.up * ActualVelocity.magnitude;
         }
@@ -1182,7 +1179,9 @@ namespace DemonsWithin
 
         public void QueueRootMotion(Vector3 deltaPosition, Quaternion deltaRotation)
         {
-            if (CurrentAction == null || Phase == FighterPhase.Dodge)
+            // A settled guard cannot inherit the previous loop's displacement
+            // through the crossfade. Guarded movement is owned by Walk.
+            if (CurrentAction == null || Phase is FighterPhase.Dodge or FighterPhase.Guard)
                 return;
             // The fixed-step launch track already owns planar displacement.
             if (launchRoot != null) return;

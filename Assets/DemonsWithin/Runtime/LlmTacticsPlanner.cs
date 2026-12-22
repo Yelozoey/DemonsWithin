@@ -83,6 +83,7 @@ namespace DemonsWithin
             public string playerPhase, demonPhase;
             [NonSerialized] public CommentaryCue commentaryCue;
             [NonSerialized] public string launchState, namedAirState, slideState;
+            [NonSerialized] public DuelApproaches approaches;
             public float branchRemaining, attackIn;
             public Sample[] samples;
             public Offer[] goals;
@@ -116,6 +117,7 @@ namespace DemonsWithin
             public DuelGroundPair GroundPair;
             public DuelSequenceMemory.Sample Sequence;
             public bool LiveMove, SequenceReserved;
+            public DuelMoveReport.Travel Travel;
             public Strategy BeforeCover;
             public int Origin;
             public float BaitUntil;
@@ -149,11 +151,13 @@ namespace DemonsWithin
                 ["delay_guard"] = DuelTacticMove.DelayedStrike,
                 ["delay_timing"] = DuelTacticMove.DelayedStrike,
                 ["thrust_near"] = DuelTacticMove.Thrust,
-                ["chase_far"] = DuelTacticMove.Chase,
+                [DuelApproach.Close] = DuelTacticMove.Chase,
+                [DuelApproach.Cut] = DuelTacticMove.Chase,
+                [DuelApproach.Draw] = DuelTacticMove.Retreat,
                 ["slide_intercept"] = DuelTacticMove.Slide,
-                ["blink_intercept"] = DuelTacticMove.BlinkStrike,
+                [DuelApproach.Blink] = DuelTacticMove.BlinkStrike,
                 ["avoid_close"] = DuelTacticMove.Avoid,
-                ["circle_safe"] = DuelTacticMove.Circle,
+                [DuelApproach.Orbit] = DuelTacticMove.Circle,
                 ["mirror_opener"] = DuelTacticMove.None, // Resolved against the actual loadout.
                 [GuardEcho] = DuelTacticMove.None, // After a predicted guard and a confirmed block.
                 [PairEcho] = DuelTacticMove.None, // Resolve the observed opener and replay the measured second beat.
@@ -246,7 +250,7 @@ namespace DemonsWithin
             ? "Qwen" : "LLM";
         internal string LastServiceIssue { get; private set; }
         internal bool WarmingUp => active && (warmup != null && !warmup.isDone ||
-            PerMove && DuelNativeInference.Warming);
+            PerMove && settings.MoveBackend.Warming);
         internal int ActivePlanId => plan?.Id ?? 0;
         internal string StrategyGoal => plan?.Goal;
         internal string[] StrategyBranches => plan?.Names;
@@ -336,6 +340,8 @@ namespace DemonsWithin
                 settings.UseSpectatorThinkingModel();
                 settingsError = null;
             }
+            if (settings.OnDevice && spectatorRequests != null)
+                settingsError = "Device model supports single-player duels only";
             settingsError ??= settings.Validate();
             Status = settingsError ?? "Opening observation";
             StartWarmup(step);
@@ -388,6 +394,8 @@ namespace DemonsWithin
         private void ClearWindowClock()
         {
             ResetBait();
+            lastTravel = null;
+            spacing = default;
             lastPreference = null;
             changedPreference = false;
             previousSeal = 0;
@@ -597,6 +605,7 @@ namespace DemonsWithin
             accumulating.endMetres = current.Distance;
             if (PerMove && moveReport != null && Mirror != null)
             {
+                ObserveSpacing(step, delta, player, demon);
                 if (moveReport.History.Pending.Count == 0) return;
                 var look = new DuelMoveHistory.Look(moveReport.History);
                 accumulating.fromStep = look.First;
@@ -638,6 +647,7 @@ namespace DemonsWithin
             CaptureReplies(window, player, demon);
             window.playerPhase = player.Phase.ToString();
             window.demonPhase = demon.Phase.ToString();
+            window.approaches = windows.Approaches;
             window.branchRemaining = windows.BranchRemaining;
             window.attackIn = AuditWindow(windows.AttackIn);
             window.launchState = windows.LaunchState;
@@ -832,6 +842,12 @@ namespace DemonsWithin
             }
             if (PerMove)
             {
+                if (settings.OnDevice && !settings.MoveBackend.Warming && !settings.MoveBackend.Ready)
+                {
+                    Status = settingsError = "On-device model unavailable";
+                    StopMoves("Device model unavailable");
+                    return;
+                }
                 ReceiveMoves(step, player, demon);
                 return;
             }
@@ -1196,6 +1212,7 @@ namespace DemonsWithin
         {
             AppliedCount++;
             plan = candidate;
+            BeginTravel(candidate, step);
             // A forecast is attached to a particular beat. Waiting in the queue
             // must not buy three extra seconds to use it after the fact.
             if (!candidate.LiveMove && (candidate.Goal != "read_style" || candidate.Names[0] is not (GuardEcho or BeatStep)))
@@ -1244,6 +1261,30 @@ namespace DemonsWithin
                 localInterruption = null;
             if (plan == null)
                 return;
+            if (Travel != null || LiveBlink)
+            {
+                if (Mirror?.Engaged != true)
+                {
+                    EndPlan(step, "Player disengaged");
+                    return;
+                }
+                if (threat)
+                {
+                    Interrupt("entry_reacting", step);
+                    return;
+                }
+                if (player.IsAirborne || demon.IsAirborne || player.Phase == FighterPhase.Down)
+                {
+                    EndPlan(step, "entry_air");
+                    return;
+                }
+                if (LiveBlink && !demon.CanIntercept(player))
+                {
+                    EndPlan(step, player.Phase == FighterPhase.Guard ? "entry_guard" :
+                        !demon.CanBlinkAt(player) ? "entry_blink" : "entry_escaping");
+                    return;
+                }
+            }
             if (plan.PauseReason != null)
             {
                 if (!demon.CanAct || imminent)
@@ -1340,6 +1381,7 @@ namespace DemonsWithin
             if (plan == null || plan.PauseReason == reason)
                 return;
             plan.PauseReason = LastInterruption = reason;
+            Travel?.Interrupt(reason);
             Status = reason;
             Log("interrupted", step, plan.Id, plan.Window, reason: reason, goal: plan.Goal);
         }
@@ -1396,7 +1438,8 @@ namespace DemonsWithin
         }
 
         internal static bool IsTrackedAction(string tactic) =>
-            tactic is "launch_recovery" or "slide_intercept" or ReplyBranch or PairEcho or SequenceEcho || BranchStyle(tactic, true) >= 0;
+            tactic is "launch_recovery" or "slide_intercept" or DuelApproach.Blink or ReplyBranch or PairEcho or SequenceEcho ||
+            DuelApproach.Locomotion(tactic) || BranchStyle(tactic, true) >= 0;
 
         internal void NoteActionCheck(int step, string tactic, string state)
         {
@@ -1434,8 +1477,15 @@ namespace DemonsWithin
                 return;
             if (tactic == "repeat_setup")
                 plan.ReplayPending = false;
-            if (plan.LiveMove || IsTrackedAction(tactic))
-                plan.StartedActions.Add(tactic);
+            if ((plan.LiveMove || IsTrackedAction(tactic)) && !plan.StartedActions.Add(tactic) && Travel != null)
+                return;
+            if (tactic == DuelApproach.Draw && moveReport != null)
+            {
+                // One visible feint spends this opportunity. The ongoing
+                // shield alone cannot earn a second copy of the same read.
+                spacing.drewAgainst = moveReport.History.LastAttackStep;
+                spacing.requested = spacing.drewAgainst;
+            }
             DecisionSummary = $"Executed {tactic} under {plan.Goal}.";
             Log("used", step, id, plan.Window, tactic: tactic, goal: plan.Goal,
                 latency: (int)((now - plan.Requested) * 1000), pattern: plan.Pattern);
@@ -1454,6 +1504,7 @@ namespace DemonsWithin
                 EndPlan(step, "Counter committed");
             }
             else if (tactic == ReplyBranch) EndPlan(step, "Counter committed");
+            else if (tactic == DuelApproach.Blink && plan.LiveMove) EndPlan(step, "entry_takeoff");
         }
 
         private void ExpireStrategy(int step)
@@ -1466,12 +1517,13 @@ namespace DemonsWithin
         {
             if (plan == null)
                 return;
+            EndTravel(step, reason);
             DropCoveredAnswer(step, "cover_not_started");
             if (ReturnChoice is { usedAt: > 0, baitCounterAt: 0 } row)
                 row.baitCounterReason = reason;
             foreach (string tactic in plan.Names)
                 if (tactic is "launch_recovery" or "slide_intercept" or ReplyBranch or PairEcho or SequenceEcho ||
-                    tactic == "bait_step" && plan.LiveMove)
+                    plan.LiveMove && (tactic is "bait_step" or DuelApproach.Blink || DuelApproach.Locomotion(tactic)))
                     LogUnstartedAction(plan, tactic, step, reason);
             Log("ended", step, plan.Id, plan.Window, reason: reason, goal: plan.Goal, pattern: plan.Pattern);
             if (reason is "Strategy premise changed" or "Player changed response")
@@ -1524,7 +1576,15 @@ namespace DemonsWithin
         {
             if (settingsError != null)
                 return;
-            if (PerMove && DuelNativeInference.Prepare(settings)) return;
+            if (PerMove)
+            {
+                if (settings.MoveBackend.Prepare(settings)) return;
+                if (settings.OnDevice)
+                {
+                    Status = settingsError = "On-device model unavailable";
+                    return;
+                }
+            }
             warmup = LlmTacticsRequest.StartOllamaWarmup(settings);
             if (warmup == null)
                 return;
@@ -1556,7 +1616,7 @@ namespace DemonsWithin
                 stationarySeconds = stationarySeconds,
                 distanceMetres = windows.Distance, separationSpeed = separationSpeed, retreatSpeed = retreatSpeed,
                 transport = measuring != null ? measuring.answer?.backend ??
-                    (DuelNativeInference.Device != null ? "llama.cpp/" + DuelNativeInference.Device : "ollama") : request?.Transport,
+                    (settings?.MoveBackend?.Name ?? "ollama") : request?.Transport,
                 timeoutPhase = response ? request?.TimeoutPhase : null,
                 serverMs = response ? live?.serverMs ?? request?.ServerMs ?? -1 : -1,
                 modelLoadMs = response ? live?.loadMs ?? request?.ModelLoadMs ?? -1 : -1,

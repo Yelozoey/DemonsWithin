@@ -258,6 +258,7 @@ namespace DemonsWithin
 
         internal void ObservePressure(DuelFighter player, int step, float delta, StrikeResult hit, StrikeResult reply)
         {
+            ObserveExchange(player, delta, hit, reply);
             if (!Imitating || Mirror == null)
             {
                 stopped = default;
@@ -421,7 +422,16 @@ namespace DemonsWithin
                 Perception.Thrust || distance > 2.18f || !pressure.Granted) return false;
             if (pressure.Committed != 0)
             {
-                if (step >= pressure.Release || fighter.Phase != FighterPhase.Guard) return false;
+                if (fighter.Phase != FighterPhase.Guard) return false;
+                if (step >= pressure.Release)
+                {
+                    if (!llmMode || fighter.Posture >= .72f * fighter.CurrentMaxPosture ||
+                        !Tactics.MaintainBlock(step, pressure.Plan, pressure.Last, fighter.ActionVersion, out int example))
+                        return false;
+                    if (TraceEnabled) Decision.tactic = "hold_after_counter_loss";
+                    intent = FromCue(new OpponentIntent(DuelTacticMove.Guard), "confirmed_chain", example, pressure.Committed);
+                    return true;
+                }
                 intent = FromCue(new OpponentIntent(DuelTacticMove.Guard), "confirmed_chain",
                     pressure.First, pressure.Committed);
                 return true;

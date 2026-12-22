@@ -17,10 +17,12 @@ namespace DemonsWithin
         private static string Settings => Path.Combine(Project, "UserSettings", "DuelInference.json");
         private static string Models => Path.Combine(Project, "Training", "DuelEcho");
         internal static string Worker => Path.Combine(Project, "Library", "DuelInference", "DuelInference.exe");
+        internal static string TrialReports;
         internal string Reports
         {
             get
             {
+                if (Trial == this && TrialReports != null) return TrialReports;
                 // Do not resume a training run's unfinished turns with the
                 // next model being compared. Never use a path from a report.
                 string key = choice == Original ? Original : adapterSha256?.Length == 64 &&

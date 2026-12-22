@@ -97,9 +97,85 @@ namespace DemonsWithin
             brain.UpdateMethod = CinemachineBrain.UpdateMethods.ManualUpdate;
             UpdateBrainBlend();
             LoadFovSettings();
+            CacheColumns();
             freeCamera = CreateCamera("Free Orbit", freeVerticalFov);
             duelCamera = CreateCamera("Duel Framing", duelVerticalFov);
             ResetRig();
+        }
+
+        // The ring has collision for the fighters, but the open colonnade
+        // has no solid wall. Hide only a column between this shot and a fighter.
+        private sealed class Column
+        {
+            public Bounds Bounds;
+            public Renderer[] Parts;
+            public bool Hidden;
+        }
+        private readonly System.Collections.Generic.List<Column> columns = new();
+        private Camera outputCamera;
+
+        private void CacheColumns()
+        {
+            outputCamera = GetComponent<Camera>();
+            if (outputCamera == null || columns.Count != 0) return;
+            foreach (var root in gameObject.scene.GetRootGameObjects())
+            foreach (var item in root.GetComponentsInChildren<Transform>(false))
+            {
+                string label = item.name;
+                if (label.Length != 9 || !label.StartsWith("Column ", StringComparison.Ordinal) ||
+                    !char.IsDigit(label[7]) || !char.IsDigit(label[8])) continue;
+                var parts = Array.FindAll(item.GetComponentsInChildren<Renderer>(false), p => !p.forceRenderingOff);
+                if (parts.Length == 0) continue;
+                var bounds = parts[0].bounds;
+                for (int i = 1; i < parts.Length; ++i) bounds.Encapsulate(parts[i].bounds);
+                columns.Add(new Column { Parts = parts, Bounds = bounds });
+            }
+        }
+
+        private void OnEnable()
+        {
+            UnityEngine.Rendering.RenderPipelineManager.beginCameraRendering += BeforeShot;
+            UnityEngine.Rendering.RenderPipelineManager.endCameraRendering += AfterShot;
+        }
+
+        private void OnDisable()
+        {
+            UnityEngine.Rendering.RenderPipelineManager.beginCameraRendering -= BeforeShot;
+            UnityEngine.Rendering.RenderPipelineManager.endCameraRendering -= AfterShot;
+            RestoreColumns();
+        }
+
+        private void BeforeShot(UnityEngine.Rendering.ScriptableRenderContext context, Camera camera)
+        {
+            if (camera != outputCamera || columns.Count == 0 || !player || !opponent) return;
+            Vector3 eye = camera.transform.position;
+            Vector3 a = player.GetRenderPose().position + Vector3.up;
+            Vector3 b = opponent.GetRenderPose().position + Vector3.up;
+            foreach (var column in columns)
+            {
+                var bounds = column.Bounds;
+                bounds.Expand(1.15f);
+                if (!Blocks(a) && !Blocks(b) && !Blocks((a + b) * .5f)) continue;
+                column.Hidden = true;
+                foreach (var part in column.Parts) if (part) part.forceRenderingOff = true;
+                bool Blocks(Vector3 point) => bounds.IntersectRay(new Ray(eye, point - eye), out float hit) &&
+                    hit < (point - eye).magnitude - .15f;
+            }
+        }
+
+        private void AfterShot(UnityEngine.Rendering.ScriptableRenderContext context, Camera camera)
+        {
+            if (camera == outputCamera) RestoreColumns();
+        }
+
+        private void RestoreColumns()
+        {
+            foreach (var column in columns)
+            {
+                if (!column.Hidden) continue;
+                foreach (var part in column.Parts) if (part) part.forceRenderingOff = false;
+                column.Hidden = false;
+            }
         }
 
         private void LoadFovSettings()
